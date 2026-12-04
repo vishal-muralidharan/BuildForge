@@ -30,13 +30,14 @@ class TestProjectBlueprints(unittest.TestCase):
     def tearDown(self):
         self.td.cleanup()
 
-    def run_bp(self, *args, cwd=None):
+    def run_bp(self, *args, cwd=None, env=None):
         cmd = [sys.executable, "-B", str(BP_SCRIPT), *args]
         return subprocess.run(
             cmd,
             cwd=str(cwd or self.root),
             capture_output=True,
-            text=True
+            text=True,
+            env=env
         )
 
     def test_determinism_extract_twice(self):
@@ -57,6 +58,56 @@ class TestProjectBlueprints(unittest.TestCase):
         self.assertEqual(files1.keys(), files2.keys())
         for k in files1:
             self.assertEqual(files1[k], files2[k], f"Difference detected in {k}")
+
+    def write_duplicate_env_app(self, app_dir: Path) -> None:
+        """Write an invented app that names the same env vars in several places."""
+        (app_dir / "src" / "lib").mkdir(parents=True)
+        (app_dir / "src" / "server").mkdir(parents=True)
+        (app_dir / ".env.example").write_text(
+            "# Names only\nAPP_API_URL=\nAPP_REGION=\n",
+            encoding="utf-8"
+        )
+        (app_dir / "src" / "lib" / "client.js").write_text(
+            "export const apiUrl = import.meta.env.APP_API_URL;\n"
+            "export const region = import.meta.env.APP_REGION;\n",
+            encoding="utf-8"
+        )
+        (app_dir / "src" / "main.js").write_text(
+            "console.log(process.env.APP_API_URL);\n"
+            "console.log(process.env.APP_REGION);\n"
+            "console.log(process.env.APP_API_URL);\n",
+            encoding="utf-8"
+        )
+        (app_dir / "src" / "server" / "index.js").write_text(
+            "const base = process.env.APP_API_URL;\n"
+            "module.exports = { base };\n",
+            encoding="utf-8"
+        )
+
+    def test_config_env_var_order_ignores_hash_seed(self):
+        """Env vars with the same name keep 1 order in config.md under any hash seed."""
+        outputs = {}
+        for seed in ("1", "2"):
+            app_dir = self.root / f"seed-{seed}"
+            self.write_duplicate_env_app(app_dir)
+            env = dict(os.environ, PYTHONHASHSEED=seed)
+            res = self.run_bp("extract", "--areas", "config", "--root", ".", cwd=app_dir, env=env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            outputs[seed] = (app_dir / ".agents" / "blueprints" / "config.md").read_text(encoding="utf-8")
+
+        self.assertEqual(outputs["1"], outputs["2"])
+
+        env_lines = [line for line in outputs["1"].splitlines() if line.startswith("- `APP_")]
+        self.assertEqual(env_lines, [
+            "- `APP_API_URL` (referenced: `.env.example:2`)",
+            "- `APP_API_URL` (referenced: `src/lib/client.js:1`)",
+            "- `APP_API_URL` (referenced: `src/main.js:1`)",
+            "- `APP_API_URL` (referenced: `src/main.js:3`)",
+            "- `APP_API_URL` (referenced: `src/server/index.js:1`)",
+            "- `APP_REGION` (referenced: `.env.example:3`)",
+            "- `APP_REGION` (referenced: `src/lib/client.js:2`)",
+            "- `APP_REGION` (referenced: `src/main.js:2`)",
+        ])
 
     def test_verify_passes_and_fails_after_source_edit(self):
         """Verify passes initially and fails after a referenced line changes."""
