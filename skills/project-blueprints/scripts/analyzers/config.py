@@ -83,8 +83,9 @@ def extract(root: Path, profile: dict) -> dict:
         if has_config:
             sources.add(rel_path)
 
-    # Compile facts
-    for ev_name, ev_loc in sorted(env_vars, key=lambda x: x[0]):
+    # Compile facts. Sort by the full (name, evidence) tuple: a name-only key
+    # leaves ties in set order, which changes with the Python hash seed.
+    for ev_name, ev_loc in sorted(env_vars):
         facts.append({
             "name": f"Env Var: {ev_name}",
             "evidence": ev_loc,
@@ -110,7 +111,7 @@ def extract(root: Path, profile: dict) -> dict:
 
     return {
         "facts": sorted(facts, key=lambda x: (x["name"], x["evidence"])),
-        "env_vars": sorted(list(env_vars), key=lambda x: x[0]),
+        "env_vars": sorted(env_vars),
         "scripts": sorted(scripts, key=lambda x: x["name"]),
         "routes": sorted(routes, key=lambda x: (x["path"], x["method"])),
         "candidates": candidates,
