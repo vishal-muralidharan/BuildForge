@@ -4,6 +4,9 @@ All notable changes to Build Forge will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- `project-blueprints`: the config analyzer sorts env vars by name and then by evidence. Before, it sorted by name only, so 2 lines with the same name came out in Python hash order, and `config.md` changed order on each `extract` run unless `PYTHONHASHSEED` was pinned. New test in `tests/test_project_blueprints.py` runs `extract` under 2 hash seeds and compares `config.md`.
+
 ## [0.3.0] - 2026-11-14
 
 ### Added
