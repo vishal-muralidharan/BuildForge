@@ -2549,7 +2549,7 @@
     "depends_on": [
       "DOC-006"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-001",

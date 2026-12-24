@@ -96,6 +96,23 @@ class TestSkillRegistry(unittest.TestCase):
         self.assertEqual(res.returncode, 1, res.stdout)
         self.assertIn("SKILL COUNT", res.stdout)
 
+    def test_docs_truth_finds_wrong_text_in_every_root_doc(self):
+        cases = (
+            ("README.md", "A pipeline of 3 agent skills.", 1, "SKILL COUNT: README.md"),
+            ("CONTRIBUTING.md", "There are 3 skills.", 1, "SKILL COUNT: CONTRIBUTING.md"),
+            ("COMPATIBILITY.md", "Run `npx @v1006/build-forge explode`.", 1, "explode"),
+            ("COMPATIBILITY.md", "Run `npx @v1006/build-forge remove repo-search` for 1 skill.", 0, "PASSED"),
+        )
+        for doc, line, code, expected in cases:
+            with self.subTest(line):
+                path = self.repo / doc
+                before = path.read_text(encoding="utf-8")
+                path.write_text(f"{before}\n{line}\n", encoding="utf-8")
+                res = py(self.repo, "scripts/check_docs_truth.py")
+                path.write_text(before, encoding="utf-8")
+                self.assertEqual(res.returncode, code, res.stdout + res.stderr)
+                self.assertIn(expected, res.stdout)
+
     def test_new_skill_updates_the_documented_count(self):
         before = (self.repo / "README.md").read_text(encoding="utf-8")
         res = py(self.repo, "scripts/dev.py", "new-skill", "demo-c", "--tier", "module")

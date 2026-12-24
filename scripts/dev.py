@@ -25,7 +25,6 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-
 _orig_run = subprocess.run
 
 
@@ -134,15 +133,16 @@ def cmd_new_skill(args, repo_root: Path) -> None:
         tiers_data[args.tier].sort()
     tiers_path.write_text(json.dumps(tiers_data, indent=2) + "\n", encoding="utf-8")
 
-    # Documented skill counts ("14 pipeline skills") must follow the number of skills.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from check_docs_truth import SKILL_COUNT, count_docs
+
+    # Documented skill counts ("14 agent skills") must follow the number of skills.
     skill_total = sum(1 for e in (repo_root / "skills").iterdir() if e.is_dir() and (e / "SKILL.md").is_file())
-    for doc in ("README.md", "UPGRADING.md", "MAINTAINING.md", "maintainers/README.md"):
-        doc_path = repo_root / doc
-        if doc_path.is_file():
-            doc_text = doc_path.read_text(encoding="utf-8")
-            new_text = re.sub(r"\b\d+ (pipeline skills?)\b", lambda m: f"{skill_total} {m.group(1)}", doc_text)
-            if new_text != doc_text:
-                doc_path.write_text(new_text, encoding="utf-8")
+    for doc_path in count_docs(repo_root):
+        doc_text = doc_path.read_text(encoding="utf-8")
+        new_text = SKILL_COUNT.sub(lambda m: f"{skill_total}{m.group(2)}", doc_text)
+        if new_text != doc_text:
+            doc_path.write_text(new_text, encoding="utf-8")
 
     # Registries that fail CI when a new skill is missing from them.
     registered = []

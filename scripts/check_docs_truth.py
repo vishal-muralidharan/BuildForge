@@ -12,38 +12,46 @@ Asserts:
 import argparse
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
-RECOGNIZED_CLI_COMMANDS = {
-    "install",
-    "link",
-    "unlink",
-    "verify",
-    "status",
-    "diff",
-    "doctor",
-    "outdated",
-    "update",
-    "upgrade",
-    "add",
-    "list",
-    "help",
-    "--force",  # shorthand for install --force in README.md
-}
+# "14 agent skills", "14 pipeline skills" or "14 skills". "1 skill" is about a single skill and not a total.
+SKILL_COUNT = re.compile(r"\b(?!1 )(\d+)( (?:[\w-]+ )?skills?\b)")
+
+
+def cli_commands(repo_root: Path) -> set:
+    """Return the commands that the CLI help lists."""
+    cli = repo_root / "bin" / "build-forge.js"
+    res = subprocess.run(["node", str(cli), "help"], capture_output=True, text=True, encoding="utf-8")
+    commands = set(re.findall(r"^  ([a-z][a-z-]*)", res.stdout, re.M))
+    if res.returncode != 0 or not commands:
+        sys.exit(f"Cannot read the command list from {cli}:\n{res.stdout}{res.stderr}")
+    return commands | {"--force"}  # shorthand for install --force in README.md
+
+
+def root_docs(repo_root: Path) -> list:
+    """Return every tracked Markdown file in the repo root. A copy without git gives every Markdown file."""
+    res = subprocess.run(["git", "ls-files", "*.md"], cwd=str(repo_root), capture_output=True, text=True)
+    names = [n for n in res.stdout.splitlines() if "/" not in n] or [p.name for p in repo_root.glob("*.md")]
+    return [repo_root / n for n in sorted(names) if (repo_root / n).is_file()]
+
+
+def count_docs(repo_root: Path) -> list:
+    """Return the docs that state the current skill count. CHANGELOG.md keeps the counts of old releases."""
+    docs = [p for p in root_docs(repo_root) if p.name != "CHANGELOG.md"]
+    return docs + [p for p in [repo_root / "maintainers" / "README.md"] if p.is_file()]
 
 
 def find_doc_files(repo_root: Path) -> list:
     """Collect all markdown documentation and skill files in the repository."""
-    doc_files = []
-    top_docs = ["README.md", "UPGRADING.md", "MAINTAINING.md", "maintainers/README.md"]
-    for rel_doc in top_docs:
-        p = repo_root / rel_doc
-        if p.is_file():
-            doc_files.append(p)
+    doc_files = root_docs(repo_root)
+    maintainers_readme = repo_root / "maintainers" / "README.md"
+    if maintainers_readme.is_file():
+        doc_files.append(maintainers_readme)
 
     skills_dir = repo_root / "skills"
     if skills_dir.is_dir():
@@ -59,6 +67,7 @@ def check_docs_truth(repo_root: Path) -> tuple:
     Returns (bf_results, py_results, missing_count).
     """
     doc_files = find_doc_files(repo_root)
+    known_commands = cli_commands(repo_root)
 
     bf_pattern = re.compile(
         r"(?:npx\s+(?:@v1006/)?build-forge|build-forge)\s+([a-z0-9-]+)", re.IGNORECASE
@@ -91,7 +100,7 @@ def check_docs_truth(repo_root: Path) -> tuple:
 
     for cmd in sorted(bf_cmd_locations.keys()):
         locs = sorted(set(bf_cmd_locations[cmd]))
-        if cmd in RECOGNIZED_CLI_COMMANDS:
+        if cmd in known_commands:
             bf_results.append((cmd, "PASS", locs))
         else:
             bf_results.append((cmd, "FAIL", locs))
@@ -111,24 +120,21 @@ def check_docs_truth(repo_root: Path) -> tuple:
 
 
 def check_skill_counts(repo_root: Path) -> list:
-    """Return error strings for docs that state a pipeline skill count different from skills/."""
+    """Return error strings for docs that state a skill count different from skills/."""
     skills_dir = repo_root / "skills"
     if not skills_dir.is_dir():
         return []
     actual = sum(1 for e in skills_dir.iterdir() if e.is_dir() and (e / "SKILL.md").is_file())
     errors = []
-    count_re = re.compile(r"\b(\d+) pipeline skills?\b")
-    for df in find_doc_files(repo_root):
-        if skills_dir in df.parents:
-            continue
+    for df in count_docs(repo_root):
         try:
             content = df.read_text(encoding="utf-8", errors="ignore")
         except Exception:
             continue
         for n, line in enumerate(content.splitlines(), 1):
-            for m in count_re.finditer(line):
+            for m in SKILL_COUNT.finditer(line):
                 if int(m.group(1)) != actual:
-                    errors.append(f"{df.relative_to(repo_root).as_posix()}:{n}: says {m.group(1)} pipeline skills, skills/ has {actual}")
+                    errors.append(f"{df.relative_to(repo_root).as_posix()}:{n}: says \"{m.group(0)}\", skills/ has {actual}")
     return errors
 
 
