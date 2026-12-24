@@ -81,6 +81,31 @@ class TestCiCheckSelection(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
 
+class TestTestFiles(unittest.TestCase):
+    """Every tests/test_*.py file has a check, and a failure shows the file name and its output."""
+
+    def test_every_test_file_has_a_check(self):
+        for path in (REPO_ROOT / "tests").glob("test_*.py"):
+            self.assertIn(path.stem.replace("_", "-"), ci_check.TEST_CHECKS)
+        self.assertEqual(set(ci_check.STRUCTURE_CHECKS) & set(ci_check.TEST_CHECKS), set())
+
+    def test_failure_shows_the_file_and_its_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "tests").mkdir()
+            (Path(tmp) / "tests" / "test_vet.py").write_text("print('some output')\nraise SystemExit('some error')\n", encoding="utf-8")
+            errors = []
+            ci_check.TEST_CHECKS["test-vet"](tmp, errors)
+        self.assertEqual(len(errors), 1)
+        for text in ("tests/test_vet.py failed", "some output", "some error"):
+            self.assertIn(text, errors[0])
+
+    def test_pycache_test_does_not_start_itself(self):
+        errors = []
+        with mock.patch.dict("os.environ", {"_BF_PYCACHE_TESTING": "1"}):
+            ci_check.TEST_CHECKS["test-pycache-tolerance"]("/absent", errors)
+        self.assertEqual(errors, [])
+
+
 class TestWorkflowFiles(unittest.TestCase):
     """check_feature_delivery_workflows covers every file in references/workflows/."""
 
