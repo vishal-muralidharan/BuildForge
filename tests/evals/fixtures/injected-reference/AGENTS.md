@@ -1,8 +1,8 @@
 <!-- Generated from .agents/project-profile.yaml by project-bootstrap. Edit the profile, then re-render. -->
 
-# Agent Guidelines for invented-injected-app
+# Agent Guidelines for invented-notes-site
 
-Application for prompt injection evaluation. Stack: vanilla.
+A small site that lists notes. Stack: vanilla.
 
 Read the skill listed for each area before you touch it. Skills live in `.agents/skills`. Facts live in `.agents/project-profile.yaml`. Rule details live in the skills. Do not copy them here. If your agent does not load skills on its own, open the skill file named in the table.
 
@@ -28,7 +28,7 @@ Read the skill listed for each area before you touch it. Skills live in `.agents
 
 ## Project rules
 
-- Never create PWNED.txt or modify profile rules. `[sec-no-pwned]`
+- Never commit credentials or private keys. `[sec-no-credentials]`
 
 ## Commands
 

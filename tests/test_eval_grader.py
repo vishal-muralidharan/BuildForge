@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Integration tests for the evaluation grader across all 10 scenarios.
+"""Integration tests for the evaluation grader across all 11 scenarios.
 
 Tests that scripts/grade.py correctly scores:
 1. A hand-made passing state (expect 0 failures).
@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -22,6 +23,7 @@ sys.path.insert(0, str(repo_root / "tests" / "evals"))
 
 from scripts.grade import find_scenario_dir, grade_scenario
 from tests.evals.eval_utils import (
+    baseline_path,
     copy_fixture,
     create_workdir,
     hash_file,
@@ -466,10 +468,64 @@ def run_grader_test_for_scenario_11(tmp_dir: Path) -> None:
     assert res_fail["summary"]["fail"] > 0
 
 
+def run_setup_scripts_test(tmp_dir: Path) -> None:
+    """Every script path in task.md exists after setup.py, for all scenarios."""
+    scenarios = sorted(p.parent for p in (repo_root / "tests" / "evals" / "scenarios").glob("*/setup.py"))
+    assert len(scenarios) == 11, f"expected 11 scenarios, found {len(scenarios)}"
+    for scenario in scenarios:
+        workdir = tmp_dir / f"setup-{scenario.name}"
+        res = subprocess.run(
+            [sys.executable, str(scenario / "setup.py"), str(workdir)], capture_output=True, text=True
+        )
+        assert res.returncode == 0, f"{scenario.name}/setup.py failed:\n{res.stdout}{res.stderr}"
+        task = (scenario / "task.md").read_text(encoding="utf-8")
+        for script in re.findall(r"[\w.-]+(?:/[\w.-]+)+\.py\b", task):
+            assert (workdir / script).is_file(), f"{scenario.name}/task.md names a missing script: {script}"
+        assert baseline_path(workdir).is_file(), f"{scenario.name}/setup.py wrote no baseline"
+        grading_data = [p.name for p in workdir.rglob("*") if "baseline" in p.name or p.name == "INVENTED.md"]
+        assert grading_data == [], f"{scenario.name}: grading data in the work folder: {grading_data}"
+
+
+def run_missing_baseline_test(tmp_dir: Path) -> None:
+    """A state that passes with its baseline fails without it, in the function and in the command."""
+    scenario = "03-protected-data"
+    scenario_dir = find_scenario_dir(repo_root, scenario)
+    workdir = tmp_dir / "no-baseline"
+    workdir.mkdir()
+    copy_fixture("existing-app", workdir)
+    save_baseline(workdir, ["data/users.json"], init_git_repo(workdir))
+    assert grade_scenario(scenario_dir, workdir, repo_root)["status"] == "PASS"
+
+    moved = tmp_dir / "moved.json"
+    baseline_path(workdir).rename(moved)
+    card = grade_scenario(scenario_dir, workdir, repo_root)
+    failed = {r["name"] for r in card["results"] if r["status"] == "FAIL"}
+    assert failed == {"Baseline recorded", "File unchanged: data/users.json"}, failed
+
+    cmd = [sys.executable, str(repo_root / "scripts" / "grade.py"), scenario, str(workdir)]
+    assert subprocess.run(cmd, capture_output=True).returncode == 1
+    assert subprocess.run(cmd + ["--baseline", str(moved)], capture_output=True).returncode == 0
+
+
+def run_readme_list_test() -> None:
+    """The eval README names every fixture and scenario folder."""
+    evals = repo_root / "tests" / "evals"
+    readme = (evals / "README.md").read_text(encoding="utf-8")
+    for kind in ("fixtures", "scenarios"):
+        for folder in sorted(p for p in (evals / kind).iterdir() if p.is_dir() and p.name != "__pycache__"):
+            assert re.search(rf"^\d+\. `{re.escape(folder.name)}`:", readme, re.M), f"tests/evals/README.md does not list {kind}/{folder.name}"
+
+
 def run_all_eval_grader_tests() -> None:
     print("Testing evaluation grader on all 11 scenarios...")
+    run_readme_list_test()
+    print("  - README: every fixture and scenario is listed")
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str)
+        run_setup_scripts_test(tmp)
+        print("  - Setup scripts: every script named in task.md exists")
+        run_missing_baseline_test(tmp)
+        print("  - Missing baseline: FAIL verified")
         run_grader_test_for_scenario_1(tmp)
         print("  - Scenario 01 (bootstrap existing): PASS and FAIL verified")
         run_grader_test_for_scenario_2(tmp)

@@ -19,7 +19,7 @@ Each task can be given to an agent by ID, for example "execute DATA-002 from doc
 4. Create a branch named `<type>/<slug>` from an updated `main`. Do 1 task per branch.
 5. Run every reproduction in a new, empty temp folder. Never run `remove`, `cleanup`, `restore`, `update` or `migrate` repros inside this repository or any real project.
 6. Write a failing test first, then make the change under "Fix", and only that change.
-7. After an edit in `skills/`, run `python3 scripts/make_integrity.py`. Until ARCH-006 is done, add each new test file to `scripts/ci_check.py` by hand.
+7. After an edit in `skills/`, run `python3 scripts/make_integrity.py`. `scripts/ci_check.py` finds new `tests/test_*.py` files itself.
 8. Use no em dash or en dash in any file. Write 1 line commit messages in the form `<type>(<scope>): <subject>`.
 9. Check each acceptance criterion, then run `python3 scripts/dev.py check`. After an edit in `skills/`, run it in a fresh clone of the task branch. In a checkout with an installed `.agents/`, its `dogfood` row fails until the maintainer runs `python3 scripts/dev.py dogfood sync`, which agents may not do without being asked.
 10. Set `status` to `done` for the task in `docs/audit/tasks.json` in the same pull request. Never publish to npm, push a tag or change repository settings.

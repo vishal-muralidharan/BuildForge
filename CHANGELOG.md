@@ -5,11 +5,19 @@ All notable changes to Build Forge will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- CI has a `coverage` job that prints line coverage for the Python scripts and the CLI, and fails under 70% and 80%.
+- CI runs every file in `tests/`. 9 files, including the only one for `branchflow.py`, never ran before. `scripts/ci_check.py` finds the `tests/test_*.py` files itself, so a new file needs no registration.
 - `scripts/ci_check.py` runs its tests in parallel and prints the result and time of each check. `--only <check,...>` runs only the named checks, `--structure` (the same as `--fast`) runs the checks without the tests, and `--jobs <n>` sets how many tests run at the same time. Unknown flags and check names are now an error. New test `tests/test_ci_check_selection.py`.
 - `tests/test_pycache_tolerance.py` and `tests/test_maintainer_tooling.py` run only the checks they need. Before, both ran the full CI suite again in a copy of the repo, which took most of the CI time.
 
 ### Fixed
 - `project-blueprints`: the config analyzer sorts env vars by name and then by evidence. Before, it sorted by name only, so 2 lines with the same name came out in Python hash order, and `config.md` changed order on each `extract` run unless `PYTHONHASHSEED` was pinned. New test in `tests/test_project_blueprints.py` runs `extract` under 2 hash seeds and compares `config.md`.
+- `tests/test_branchflow.py` finds `git push`, `git clean`, `git reset --hard` and `git checkout -- .` in `branchflow.py` when the arguments are written as a list. Before, it searched for plain text that never matched.
+- `scripts/check_commits.py` limits a commit subject to 72 characters, and rejects `wip` and `tmp` only as whole words.
+- `scripts/check_docs_truth.py` reads the command list from the CLI help, checks every Markdown file in the repo root, and finds wrong skill counts such as "12 agent skills".
+- `scripts/dev.py release-plan` suggests the version in `package.json` when it is not released yet. `scripts/dev.py repo-settings` warns and exits with 1 when `main` is not protected.
+- The eval scenarios install the current skills into the work folder, so the scripts that the tasks name exist.
+- `README.md` states the right skill count and stages, and no longer claims support for agents that are not verified.
 
 ## [0.3.0] - 2026-11-14
 
@@ -209,6 +217,15 @@ All notable changes to Build Forge will be documented in this file.
 - The profile template starts at `schema_version: 2` with a `blueprints` block, so new projects need no migration. Branch workflows default to `merge_method: merge` in the template, in `branchflow.py` and in the docs, which keeps every commit in the history. New test `tests/test_template_defaults.py`.
 - `build-forge link` explains when `--agents auto` finds no agents, fails on unknown agent ids instead of doing nothing, and reports when every selected agent is already linked. New test `tests/test_link_message.py`.
 - `scripts/dev.py check` no longer lists a `trigger_check` step for a script that does not exist (it always showed SKIP). README names the GitHub issues page for bug reports.
+- Fixed root `.gitignore` pattern anchoring (`/.agents/`, `/.claude/`, `/.gemini/`) so that test fixtures containing nested `.agents/` folders remain tracked in Git and present in clean CI checkouts.
+- Fixed relative path formatting in `render.py`, `check_sync.py`, and `refs.py` to output POSIX slashes (`Path.as_posix()`) across Linux, macOS, and Windows, avoiding path separator mismatches in terminal summaries and test assertions.
+- Added cross-platform testing guidelines and path normalization conventions into native skills (`targeted-module-testing`, `project-bootstrap`, `rules-to-tests`, `feature-delivery`).
+- Fixed cross-platform wildcard handling on Windows CI runners in `tests/evals/fixtures/existing-app/package.json` by replacing `"node --test tests/*.test.js"` with `"node --test"` to rely on Node's native recursive test discovery without depending on shell wildcard expansion.
+- Resolved cross-platform CI failures on Windows by invoking `npm` with `shell=(sys.platform == "win32")` in `scripts/ci_check.py` and `scripts/grade.py`.
+- Fixed bare git remote HEAD resolution on Linux and macOS CI runners in evaluation scenario 7 by explicitly initializing bare remotes with `-b main` and pointing symbolic-ref to `refs/heads/main`.
+- Added repository `.gitignore` ignoring local agent skills (`.agents/`), caches, and build artifacts.
+- Documented cross-platform CI failure causes and prevention rules in `MAINTAINING.md`.
+- Removed third-party skill folders that were included in the package without authorisation.
 
 ### Changed
 - Updated `sync-skills-and-docs` guidance and documentation to use `render.py --update` instead of `--force`.
@@ -222,17 +239,6 @@ All notable changes to Build Forge will be documented in this file.
 - Updated skill wording to vendor-neutral language.
 - Replaced placeholder script paths with explicit project-relative paths.
 - Standardized Python execution on `python3` across all skills.
-
-### Fixed
-- Fixed root `.gitignore` pattern anchoring (`/.agents/`, `/.claude/`, `/.gemini/`) so that test fixtures containing nested `.agents/` folders remain tracked in Git and present in clean CI checkouts.
-- Fixed relative path formatting in `render.py`, `check_sync.py`, and `refs.py` to output POSIX slashes (`Path.as_posix()`) across Linux, macOS, and Windows, avoiding path separator mismatches in terminal summaries and test assertions.
-- Added cross-platform testing guidelines and path normalization conventions into native skills (`targeted-module-testing`, `project-bootstrap`, `rules-to-tests`, `feature-delivery`).
-- Fixed cross-platform wildcard handling on Windows CI runners in `tests/evals/fixtures/existing-app/package.json` by replacing `"node --test tests/*.test.js"` with `"node --test"` to rely on Node's native recursive test discovery without depending on shell wildcard expansion.
-- Resolved cross-platform CI failures on Windows by invoking `npm` with `shell=(sys.platform == "win32")` in `scripts/ci_check.py` and `scripts/grade.py`.
-- Fixed bare git remote HEAD resolution on Linux and macOS CI runners in evaluation scenario 7 by explicitly initializing bare remotes with `-b main` and pointing symbolic-ref to `refs/heads/main`.
-- Added repository `.gitignore` ignoring local agent skills (`.agents/`), caches, and build artifacts.
-- Documented cross-platform CI failure causes and prevention rules in `MAINTAINING.md`.
-- Removed third-party skill folders that were included in the package without authorisation.
 
 ## [0.1.0] - 2026-11-02
 

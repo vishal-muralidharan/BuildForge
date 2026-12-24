@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Tests for check selection and parallel runs in scripts/ci_check.py."""
+"""Tests for check selection, parallel runs and the workflow check in scripts/ci_check.py."""
 import contextlib
 import io
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -77,6 +79,68 @@ class TestCiCheckSelection(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("unknown check in --only", err)
         self.assertEqual(self.calls, [])
+
+
+class TestTestFiles(unittest.TestCase):
+    """Every tests/test_*.py file has a check, and a failure shows the file name and its output."""
+
+    def test_every_test_file_has_a_check(self):
+        for path in (REPO_ROOT / "tests").glob("test_*.py"):
+            self.assertIn(path.stem.replace("_", "-"), ci_check.TEST_CHECKS)
+        self.assertEqual(set(ci_check.STRUCTURE_CHECKS) & set(ci_check.TEST_CHECKS), set())
+
+    def test_failure_shows_the_file_and_its_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "tests").mkdir()
+            (Path(tmp) / "tests" / "test_vet.py").write_text("print('some output')\nraise SystemExit('some error')\n", encoding="utf-8")
+            errors = []
+            ci_check.TEST_CHECKS["test-vet"](tmp, errors)
+        self.assertEqual(len(errors), 1)
+        for text in ("tests/test_vet.py failed", "some output", "some error"):
+            self.assertIn(text, errors[0])
+
+    def test_pycache_test_does_not_start_itself(self):
+        errors = []
+        with mock.patch.dict("os.environ", {"_BF_PYCACHE_TESTING": "1"}):
+            ci_check.TEST_CHECKS["test-pycache-tolerance"]("/absent", errors)
+        self.assertEqual(errors, [])
+
+
+class TestWorkflowFiles(unittest.TestCase):
+    """check_feature_delivery_workflows covers every file in references/workflows/."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.skills = Path(self.tmp.name) / "skills"
+        self.skill = self.skills / "feature-delivery"
+        shutil.copytree(REPO_ROOT / "skills" / "feature-delivery", self.skill)
+
+    def errors(self):
+        errors = []
+        ci_check.check_feature_delivery_workflows(str(self.skills), errors)
+        return errors
+
+    def replace(self, rel_path, old, new):
+        path = self.skill / rel_path
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    def test_current_files_pass(self):
+        self.assertEqual(self.errors(), [])
+
+    def test_missing_link(self):
+        self.replace("SKILL.md", "references/workflows/incident-to-rule.md", "nowhere")
+        self.assertRegex(" ".join(self.errors()), "not linked: .*incident-to-rule.md")
+
+    def test_missing_section(self):
+        self.replace("references/workflows/incident-to-rule.md", "## Stop conditions", "## Other")
+        self.assertRegex(" ".join(self.errors()), "incident-to-rule.md' missing required section 'Stop conditions'")
+
+    def test_missing_file(self):
+        (self.skill / "references" / "workflows" / "branch-mode.md").unlink()
+        self.assertRegex(" ".join(self.errors()), "branch-mode.md' is linked .* but does not exist")
 
 
 class TestNoNestedFullRun(unittest.TestCase):

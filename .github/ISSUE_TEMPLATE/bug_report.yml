@@ -11,7 +11,7 @@ body:
     attributes:
       label: Build Forge Version
       description: The version from `.agents/build-forge.lock.json` or package.json
-      placeholder: "0.1.0"
+      placeholder: "0.2.0"
     validations:
       required: true
   - type: input
@@ -40,10 +40,10 @@ body:
     id: verify_output
     attributes:
       label: Verify Command Output
-      description: The complete output of `npx @v1006/build-forge verify`
+      description: The complete output of `npx @v1006/build-forge verify`. Leave it empty if the install failed.
       render: shell
     validations:
-      required: true
+      required: false
   - type: textarea
     id: expected
     attributes:

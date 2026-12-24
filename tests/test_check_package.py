@@ -99,6 +99,18 @@ class TestCheckPackage(unittest.TestCase):
         output = res.stdout + res.stderr
         self.assertIn(removed_skill, output)
 
+    def test_missing_tiers_json_is_reported(self):
+        """A missing tiers.json is reported by name, with no traceback."""
+        (self.copy_root / "tiers.json").unlink()
+        res = subprocess.run(
+            [sys.executable, str(CHECK_PACKAGE_SCRIPT), "--root", str(self.copy_root)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("Missing tiers.json", res.stdout)
+        self.assertNotIn("Traceback", res.stderr)
+
     def test_cache_in_tarball_fails(self):
         """A cache file inside the packed tarball causes check_package to fail."""
         pkg_json_path = self.copy_root / "package.json"

@@ -24,12 +24,15 @@ VALID_TYPES = {
     "test",
 }
 
+MAX_SUBJECT_LENGTH = 72
+
+# Words that must stand alone, so "wipe" and "tmpdir" are fine, and literal prefixes.
 FORBIDDEN_STARTS = (
-    "wip",
-    "fixup!",
-    "squash!",
-    "tmp",
-    "address review",
+    ("wip", re.compile(r"wip\b", re.IGNORECASE)),
+    ("tmp", re.compile(r"tmp\b", re.IGNORECASE)),
+    ("fixup!", re.compile(r"fixup!", re.IGNORECASE)),
+    ("squash!", re.compile(r"squash!", re.IGNORECASE)),
+    ("address review", re.compile(r"address review", re.IGNORECASE)),
 )
 
 
@@ -82,12 +85,11 @@ def validate_commit(commit: dict) -> list:
         errors.append("Commit subject is empty.")
         return errors
 
-    if len(subject) > 100:
-        errors.append(f"Subject exceeds 100 characters (length: {len(subject)}).")
+    if len(subject) > MAX_SUBJECT_LENGTH:
+        errors.append(f"Subject exceeds {MAX_SUBJECT_LENGTH} characters (length: {len(subject)}).")
 
-    subject_lower = subject.lower()
-    for bad in FORBIDDEN_STARTS:
-        if subject_lower.startswith(bad):
+    for bad, pattern in FORBIDDEN_STARTS:
+        if pattern.match(subject):
             errors.append(f"Subject starts with forbidden prefix '{bad}'.")
 
     # Match conventional commit pattern: <type>(<scope>)?: <subject>
@@ -102,9 +104,8 @@ def validate_commit(commit: dict) -> list:
             errors.append(f"Commit type '{ctype}' is not in approved list ({sorted(VALID_TYPES)}).")
         if not subtext:
             errors.append("Subject description after type/scope is empty.")
-        sub_lower = subtext.lower()
-        for bad in FORBIDDEN_STARTS:
-            if sub_lower.startswith(bad):
+        for bad, pattern in FORBIDDEN_STARTS:
+            if pattern.match(subtext):
                 errors.append(f"Subject description starts with forbidden prefix '{bad}'.")
 
     return errors

@@ -1,0 +1,12 @@
+# Python line coverage for the "coverage" job in .github/workflows/ci.yml.
+# COVERAGE_DIR must be outside the repo, because some tests copy the whole repo while others run.
+[run]
+source =
+    skills
+    scripts
+data_file = ${COVERAGE_DIR?}/.coverage
+parallel = true
+patch = subprocess
+
+[report]
+fail_under = 70

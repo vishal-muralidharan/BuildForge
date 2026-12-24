@@ -995,7 +995,7 @@
     "depends_on": [
       "PERF-002"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-002",
@@ -1022,7 +1022,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-008",
@@ -1049,7 +1049,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "PERF-002",
@@ -1610,7 +1610,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "BUG-040",
@@ -1635,7 +1635,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "BUG-044",
@@ -1747,7 +1747,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "ERR-002",
@@ -2240,7 +2240,7 @@
     "depends_on": [
       "TEST-001"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-004",
@@ -2267,7 +2267,7 @@
     "depends_on": [
       "TEST-001"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-006",
@@ -2291,7 +2291,7 @@
     "depends_on": [
       "PERF-002"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-007",
@@ -2318,7 +2318,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-009",
@@ -2346,7 +2346,7 @@
     "depends_on": [
       "TEST-008"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-012",
@@ -2375,7 +2375,7 @@
     "depends_on": [
       "TEST-001"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DEP-001",
@@ -2403,7 +2403,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "CI-002",
@@ -2456,7 +2456,7 @@
     "depends_on": [
       "PERF-002"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "BUG-017",
@@ -2549,7 +2549,7 @@
     "depends_on": [
       "DOC-006"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-001",
@@ -2631,7 +2631,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-007",
@@ -2713,7 +2713,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-011",
@@ -2738,7 +2738,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-012",
@@ -2762,7 +2762,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-014",
@@ -2940,7 +2940,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "BUG-032",
@@ -3016,7 +3016,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "INC-009",
@@ -3070,7 +3070,7 @@
     "depends_on": [
       "TEST-001"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "ARCH-005",
@@ -3143,7 +3143,7 @@
     "depends_on": [
       "TEST-001"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "ARCH-009",
@@ -3168,7 +3168,7 @@
     "depends_on": [
       "TEST-001"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "ARCH-010",
@@ -3245,7 +3245,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-010",
@@ -3268,7 +3268,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-013",
@@ -3293,7 +3293,7 @@
       "`python3 scripts/dev.py check` exits 0 in a fresh clone of the task branch. In a checkout with an installed `.agents/`, only its `dogfood` row may fail, until the maintainer syncs it."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "CI-003",
@@ -3315,7 +3315,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "CI-005",
@@ -3340,7 +3340,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-004",
@@ -3390,7 +3390,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-013",
@@ -3412,7 +3412,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-016",
@@ -3435,7 +3435,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "DOC-017",
@@ -3459,6 +3459,6 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   }
 ]

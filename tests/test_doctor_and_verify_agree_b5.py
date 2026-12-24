@@ -141,8 +141,8 @@ class TestDoctorAndVerifyAgreeB5(unittest.TestCase):
     def test_05_doctor_blueprints_up_to_date(self):
         """Doctor reports Blueprints OK when blueprint.py stale reports up to date."""
         bp_py = self.tmp / ".agents" / "skills" / "project-blueprints" / "scripts" / "blueprint.py"
-        subprocess.run(["python3", str(bp_py), "init", "--root", str(self.tmp)], capture_output=True, check=True)
-        subprocess.run(["python3", str(bp_py), "extract", "--root", str(self.tmp)], capture_output=True, check=True)
+        subprocess.run([sys.executable, str(bp_py), "init", "--root", str(self.tmp)], capture_output=True, check=True)
+        subprocess.run([sys.executable, str(bp_py), "extract", "--root", str(self.tmp)], capture_output=True, check=True)
 
         res_d = subprocess.run(["node", str(CLI_PATH), "doctor", "--json"], cwd=str(self.tmp), capture_output=True, text=True)
         self.assertEqual(res_d.returncode, 0)

@@ -29,6 +29,7 @@ os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -74,6 +75,20 @@ class TestSafeUpdate(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_00_fixture_holds_the_real_old_skills(self):
+        """The fixture comes from the 0.1.0 commit and not from the current skills."""
+        skills = self.project_dir / ".agents" / "skills"
+        self.assertFalse((skills / "project-readme").exists())
+        old = (skills / "feature-delivery" / "SKILL.md").read_text(encoding="utf-8")
+        current = (REPO_ROOT / "skills" / "feature-delivery" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotEqual(old, current)
+
+    def test_00_missing_history_is_an_error(self):
+        """A shallow clone fails with a clear message."""
+        with mock.patch("create_old_install_fixture.HISTORICAL_COMMIT", "0" * 40):
+            with self.assertRaisesRegex(RuntimeError, "full git history"):
+                generate_old_install_fixture(self.project_dir / "again")
 
     def test_01_update_dry_run_changes_nothing(self):
         """update --dry-run prints the plan and changes no files."""
@@ -384,7 +399,7 @@ class TestSafeUpdate(unittest.TestCase):
             verify_script = REPO_ROOT / "skills" / "project-bootstrap" / "scripts" / "verify_integrity.py"
             self.assertTrue(verify_script.is_file(), "verify_integrity.py does not exist")
             res_py_verify = subprocess.run(
-                ["python3", str(verify_script), "--root", str(p)],
+                [sys.executable, str(verify_script), "--root", str(p)],
                 capture_output=True,
                 text=True,
                 check=False,

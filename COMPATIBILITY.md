@@ -4,6 +4,14 @@ Build Forge uses the open Agent Skills standard and the AGENTS.md instruction fo
 
 Skills live in 1 place: `.agents/skills` in your project root. For agents that scan a different folder or read a tool-specific instruction file, Build Forge creates symlinks and pointer files.
 
+## Runtime Versions
+
+- Node.js 18 or later
+- Python 3.9 or later, with PyYAML
+- git
+
+CI runs on Linux, macOS and Windows with Node.js 18 and 22 and Python 3.11. It also runs on Linux with Python 3.9 and with the newest stable Python.
+
 ## Compatibility Matrix
 
 | Agent | Project Skills Folder | Reads .agents/skills | Reads AGENTS.md | Pointer File | Link Needed | Source URL | Status |
@@ -36,6 +44,6 @@ Follow these steps to verify compatibility with any agent:
 
 ## Known Limits
 
-- **Agents without shell access:** Build Forge skills run validation and discovery scripts using Python 3. Agents that cannot run shell commands cannot execute these scripts.
+- **Agents without shell access:** Build Forge skills run validation and discovery scripts using Python 3.9 or later. Agents that cannot run shell commands cannot execute these scripts.
 - **Agents without skills support:** Agents that do not load skills dynamically rely entirely on `AGENTS.md`. You must instruct the agent to read each skill file by hand.
 - **Generic skill names:** Pipeline skill names (such as `atomic-commits` or `feature-delivery`) are generic. They can collide with existing skills in your agent configuration.

@@ -28,6 +28,9 @@ except ImportError:
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEV_PY = REPO_ROOT / "scripts" / "dev.py"
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+from dev import is_packaged_path, suggest_version
 
 
 class TestMaintainerTooling(unittest.TestCase):
@@ -54,6 +57,11 @@ class TestMaintainerTooling(unittest.TestCase):
                 p.startswith("scripts/"),
                 f"npm pack includes forbidden scripts/ file: {p}"
             )
+
+        tracked = subprocess.run(["git", "ls-files"], cwd=str(REPO_ROOT), capture_output=True, text=True, check=True).stdout.splitlines()
+        wrong = [t for t in tracked if is_packaged_path(t) != (t in paths)]
+        self.assertEqual(wrong, [], "is_packaged_path disagrees with npm pack")
+        self.assertFalse(is_packaged_path("skills/repo-search/scripts/__pycache__/x.cpython-311.pyc"))
 
     def test_fixture_check_clean_and_violating(self):
         # 1. Clean fixture check passes
@@ -197,6 +205,7 @@ class TestMaintainerTooling(unittest.TestCase):
             shutil.copyfile(REPO_ROOT / "README.md", repo_copy / "README.md")
             shutil.copyfile(REPO_ROOT / "CHANGELOG.md", repo_copy / "CHANGELOG.md")
             shutil.copyfile(REPO_ROOT / "integrity.json", repo_copy / "integrity.json")
+            shutil.copyfile(REPO_ROOT / "package.json", repo_copy / "package.json")
 
             dev_script = repo_copy / "scripts" / "dev.py"
 
@@ -278,17 +287,19 @@ class TestMaintainerTooling(unittest.TestCase):
             tclean = tcontent.replace("TODO: positive trigger", "real positive trigger").replace("TODO: negative trigger", "real negative trigger")
             triggers_file.write_text(tclean, encoding="utf-8")
 
-            # Add sample-skill to ALLOWED_SKILLS in ci_check.py
-            ci_text = ci_script.read_text(encoding="utf-8")
-            ci_text = ci_text.replace('"targeted-module-testing",', '"targeted-module-testing",\n    "sample-skill",')
-            ci_script.write_text(ci_text, encoding="utf-8")
-
             # Regenerate integrity manifest
             subprocess.run([sys.executable, str(repo_copy / "scripts" / "make_integrity.py")], cwd=str(repo_copy), check=True)
 
             # Verify lint_py and ci_check pass on the updated repo
             res_lint = subprocess.run([sys.executable, str(repo_copy / "scripts" / "lint_py.py")], cwd=str(repo_copy), capture_output=True, text=True)
             self.assertEqual(res_lint.returncode, 0, f"lint_py failed: {res_lint.stderr}")
+            res_ci = subprocess.run(
+                [sys.executable, str(ci_script), "--only", "dogfood,skills,placeholders,triggers,contracts,allowlist,integrity"],
+                cwd=str(repo_copy),
+                capture_output=True,
+                text=True
+            )
+            self.assertEqual(res_ci.returncode, 0, f"ci_check failed on the finished skill:\n{res_ci.stdout}{res_ci.stderr}")
 
     def test_impact(self):
         res = subprocess.run(
@@ -301,6 +312,18 @@ class TestMaintainerTooling(unittest.TestCase):
         self.assertIn("[PACKAGED]", res.stdout)
         self.assertIn("[UNPACKAGED]", res.stdout)
         self.assertIn("Folder: skills/project-blueprints/", res.stdout)
+
+    def test_suggest_version(self):
+        """The bump starts from the last tag, and an unreleased package version wins."""
+        for last_tag, package, bump, expected in (
+            ("v0.2.0", "0.3.0", "minor", "0.3.0"),
+            ("v0.3.0", "0.3.0", "minor", "0.4.0"),
+            ("v0.3.0", "0.3.0", "patch", "0.3.1"),
+            ("v0.3.0", "0.3.0", "major", "1.0.0"),
+            ("v0.9.0", "0.10.0", "patch", "0.10.0"),
+            ("None", "0.1.0", "minor", "0.2.0"),
+        ):
+            self.assertEqual(suggest_version(last_tag, package, bump), expected, (last_tag, package, bump))
 
     def test_release_plan_with_fake_tags(self):
         with tempfile.TemporaryDirectory() as tmp_str:

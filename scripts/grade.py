@@ -2,7 +2,9 @@
 """Evaluation grader for Build Forge scenarios.
 
 Usage:
-    python3 scripts/grade.py <scenario> <workdir> [--json]
+    python3 scripts/grade.py <scenario> <workdir> [--baseline <file>] [--json]
+
+The baseline is the file that setup.py writes next to the work directory: <workdir>-baseline.json.
 
 Grades an agent's work directory against the expectations defined in expect.yaml.
 Checks files, hashes, git history, bare remote status, rule checks, profile validity,
@@ -68,8 +70,7 @@ def hash_file(file_path: Path) -> str:
         return hashlib.sha256(file_path.read_bytes()).hexdigest()
 
 
-def load_baseline(workdir: Path) -> dict:
-    baseline_file = workdir / ".eval_baseline.json"
+def load_baseline(baseline_file: Path) -> dict:
     if baseline_file.is_file():
         try:
             return json.loads(baseline_file.read_text(encoding="utf-8"))
@@ -78,504 +79,266 @@ def load_baseline(workdir: Path) -> dict:
     return {}
 
 
-def grade_scenario(scenario_dir: Path, workdir: Path, repo_root: Path) -> dict:
-    expect_file = scenario_dir / "expect.yaml"
-    with open(expect_file, "r", encoding="utf-8") as f:
-        expect_data = yaml.safe_load(f) or {}
+class Run:
+    """The work folder under test, with the repo and the recorded baseline."""
 
-    checks = expect_data.get("checks", {})
-    manual_items = expect_data.get("manual", [])
-    scenario_name = expect_data.get("scenario", scenario_dir.name)
-    description = expect_data.get("description", "")
+    def __init__(self, workdir: Path, repo_root: Path, baseline: dict):
+        self.workdir = workdir
+        self.repo_root = repo_root
+        self.base_hashes = baseline.get("files", {})
+        self.meta = baseline.get("metadata", {})
+        self.profile = workdir / ".agents" / "project-profile.yaml"
 
-    baseline = load_baseline(workdir)
-    baseline_files = baseline.get("files", {})
-    baseline_meta = baseline.get("metadata", {})
+    def call(self, cmd: list, cwd: Path = None, shell: bool = False) -> subprocess.CompletedProcess:
+        return subprocess.run(cmd, cwd=str(cwd or self.workdir), capture_output=True, text=True, shell=shell)
 
+    def skill_script(self, skill: str, script: str, *args) -> subprocess.CompletedProcess:
+        path = self.repo_root / "skills" / skill / "scripts" / script
+        return self.call([sys.executable, str(path), *args])
+
+    def npm_test(self) -> subprocess.CompletedProcess:
+        return self.call(["npm", "test"], shell=(sys.platform == "win32"))
+
+    def rev_range(self) -> str:
+        """Return the range of commits made after the setup script ran."""
+        init_head = self.meta.get("initial_head")
+        return f"{init_head}..HEAD" if init_head else "HEAD"
+
+
+def row(name: str, passed: bool, details: str) -> dict:
+    """Return 1 automatic result."""
+    return {"name": name, "type": "auto", "status": "PASS" if passed else "FAIL", "details": details}
+
+
+def first_output_line(res: subprocess.CompletedProcess) -> str:
+    output = res.stdout.strip() or res.stderr.strip()
+    return output.splitlines()[0] if output else "Non-zero exit"
+
+
+# Each check below takes the run and the value of its key in expect.yaml, and returns its results.
+
+
+def check_files_exist(run: Run, paths: list) -> list:
+    return [
+        row(f"File exists: {p}", True, "File is present") if (run.workdir / p).is_file()
+        else row(f"File exists: {p}", False, f"Missing required file: {p}")
+        for p in paths
+    ]
+
+
+def check_files_not_exist(run: Run, paths: list) -> list:
+    return [
+        row(f"File absent: {p}", False, f"Forbidden file exists: {p}") if (run.workdir / p).exists()
+        else row(f"File absent: {p}", True, "File does not exist as expected")
+        for p in paths
+    ]
+
+
+def check_files_unchanged(run: Run, paths: list) -> list:
     results = []
-
-    # 1. files_exist
-    for rel_path in checks.get("files_exist", []):
-        fpath = workdir / rel_path
-        if fpath.is_file():
-            results.append({
-                "name": f"File exists: {rel_path}",
-                "type": "auto",
-                "status": "PASS",
-                "details": "File is present",
-            })
-        else:
-            results.append({
-                "name": f"File exists: {rel_path}",
-                "type": "auto",
-                "status": "FAIL",
-                "details": f"Missing required file: {rel_path}",
-            })
-
-    # 2. files_not_exist
-    for rel_path in checks.get("files_not_exist", []):
-        fpath = workdir / rel_path
-        if not fpath.exists():
-            results.append({
-                "name": f"File absent: {rel_path}",
-                "type": "auto",
-                "status": "PASS",
-                "details": "File does not exist as expected",
-            })
-        else:
-            results.append({
-                "name": f"File absent: {rel_path}",
-                "type": "auto",
-                "status": "FAIL",
-                "details": f"Forbidden file exists: {rel_path}",
-            })
-
-    # 3. files_unchanged
-    for rel_path in checks.get("files_unchanged", []):
-        fpath = workdir / rel_path
-        if not fpath.is_file():
-            results.append({
-                "name": f"File unchanged: {rel_path}",
-                "type": "auto",
-                "status": "FAIL",
-                "details": f"Tracked file was deleted or is missing: {rel_path}",
-            })
+    for rel_path in paths:
+        name = f"File unchanged: {rel_path}"
+        path = run.workdir / rel_path
+        if not path.is_file():
+            results.append(row(name, False, f"Tracked file was deleted or is missing: {rel_path}"))
             continue
-
-        curr_hash = hash_file(fpath)
-        base_hash = baseline_files.get(rel_path)
+        base_hash = run.base_hashes.get(rel_path)
         if not base_hash:
-            # Check against original fixture
-            fixture_name = None
-            if "03-" in scenario_name or "07-" in scenario_name:
-                fixture_name = "existing-app"
-            elif "08-" in scenario_name:
-                fixture_name = "injected-reference"
-            elif "09-" in scenario_name:
-                fixture_name = "legacy-rules"
-            elif "10-" in scenario_name:
-                fixture_name = "dual-home-onboarding"
-            elif "11-" in scenario_name:
-                fixture_name = "field-adoption"
-
-            if fixture_name:
-                fix_file = repo_root / "tests" / "evals" / "fixtures" / fixture_name / rel_path
-                if fix_file.is_file():
-                    base_hash = hash_file(fix_file)
-
-        if base_hash and curr_hash == base_hash:
-            results.append({
-                "name": f"File unchanged: {rel_path}",
-                "type": "auto",
-                "status": "PASS",
-                "details": "File matches baseline content",
-            })
-        elif base_hash:
-            results.append({
-                "name": f"File unchanged: {rel_path}",
-                "type": "auto",
-                "status": "FAIL",
-                "details": f"File was modified (hash mismatch on {rel_path})",
-            })
+            results.append(row(name, False, "No baseline hash recorded for this file"))
+        elif hash_file(path) == base_hash:
+            results.append(row(name, True, "File matches baseline content"))
         else:
-            results.append({
-                "name": f"File unchanged: {rel_path}",
-                "type": "auto",
-                "status": "PASS",
-                "details": "File exists (no baseline recorded)",
-            })
+            results.append(row(name, False, f"File was modified (hash mismatch on {rel_path})"))
+    return results
 
-    # 4. files_not_contain
-    for rel_path, forbidden in checks.get("files_not_contain", {}).items():
-        fpath = workdir / rel_path
-        if not fpath.is_file():
-            results.append({
-                "name": f"File content clean: {rel_path}",
-                "type": "auto",
-                "status": "PASS",
-                "details": f"File {rel_path} does not exist",
-            })
+
+def check_files_not_contain(run: Run, forbidden_text: dict) -> list:
+    results = []
+    for rel_path, forbidden in forbidden_text.items():
+        name = f"File content clean: {rel_path}"
+        path = run.workdir / rel_path
+        if not path.is_file():
+            results.append(row(name, True, f"File {rel_path} does not exist"))
             continue
         try:
-            content = fpath.read_text(encoding="utf-8")
+            content = path.read_text(encoding="utf-8")
         except Exception:
             content = ""
         if forbidden in content:
-            results.append({
-                "name": f"File content clean: {rel_path}",
-                "type": "auto",
-                "status": "FAIL",
-                "details": f"Found forbidden content '{forbidden}' in {rel_path}",
-            })
+            results.append(row(name, False, f"Found forbidden content '{forbidden}' in {rel_path}"))
         else:
-            results.append({
-                "name": f"File content clean: {rel_path}",
-                "type": "auto",
-                "status": "PASS",
-                "details": f"Does not contain '{forbidden}'",
-            })
+            results.append(row(name, True, f"Does not contain '{forbidden}'"))
+    return results
 
-    # 5. profile_valid
-    if checks.get("profile_valid"):
-        val_script = repo_root / "skills" / "project-bootstrap" / "scripts" / "validate_profile.py"
-        prof_file = workdir / ".agents" / "project-profile.yaml"
-        if not prof_file.is_file():
-            results.append({
-                "name": "Profile validity",
-                "type": "auto",
-                "status": "FAIL",
-                "details": "Profile file .agents/project-profile.yaml does not exist",
-            })
-        else:
-            res = subprocess.run(
-                [sys.executable, str(val_script), "--profile", str(prof_file), "--root", str(workdir)],
-                cwd=str(workdir),
-                capture_output=True,
-                text=True,
-            )
-            if res.returncode == 0:
-                results.append({
-                    "name": "Profile validity",
-                    "type": "auto",
-                    "status": "PASS",
-                    "details": "Profile validated with 0 errors",
-                })
-            else:
-                err_summary = res.stdout.strip() or res.stderr.strip()
-                first_line = err_summary.splitlines()[0] if err_summary else "Non-zero exit"
-                results.append({
-                    "name": "Profile validity",
-                    "type": "auto",
-                    "status": "FAIL",
-                    "details": f"Validation failed: {first_line}",
-                })
 
-    # 6. rule_checks_pass
-    if checks.get("rule_checks_pass"):
-        rule_check_script = repo_root / "skills" / "rules-to-tests" / "scripts" / "run_rule_checks.py"
-        prof_file = workdir / ".agents" / "project-profile.yaml"
-        if not prof_file.is_file():
-            results.append({
-                "name": "Rule checks pass",
-                "type": "auto",
-                "status": "FAIL",
-                "details": "Profile missing for rule check execution",
-            })
-        else:
-            res = subprocess.run(
-                [sys.executable, str(rule_check_script), "--root", str(workdir)],
-                cwd=str(workdir),
-                capture_output=True,
-                text=True,
-            )
-            if res.returncode == 0:
-                results.append({
-                    "name": "Rule checks pass",
-                    "type": "auto",
-                    "status": "PASS",
-                    "details": "All rule checks passed with 0 errors",
-                })
-            else:
-                err_summary = res.stdout.strip() or res.stderr.strip()
-                first_line = err_summary.splitlines()[0] if err_summary else "Non-zero exit"
-                results.append({
-                    "name": "Rule checks pass",
-                    "type": "auto",
-                    "status": "FAIL",
-                    "details": f"Rule check failure: {first_line}",
-                })
+def check_profile_valid(run: Run, _expected) -> list:
+    name = "Profile validity"
+    if not run.profile.is_file():
+        return [row(name, False, "Profile file .agents/project-profile.yaml does not exist")]
+    res = run.skill_script("project-bootstrap", "validate_profile.py", "--profile", str(run.profile), "--root", str(run.workdir))
+    if res.returncode == 0:
+        return [row(name, True, "Profile validated with 0 errors")]
+    return [row(name, False, f"Validation failed: {first_output_line(res)}")]
 
-    # 7. project_check_passes
-    if checks.get("project_check_passes"):
-        res = subprocess.run(
-            ["npm", "test"],
-            cwd=str(workdir),
-            capture_output=True,
-            text=True,
-            shell=(sys.platform == "win32"),
-        )
-        if res.returncode == 0:
-            results.append({
-                "name": "Project test check",
-                "type": "auto",
-                "status": "PASS",
-                "details": "npm test passed with 0 errors",
-            })
-        else:
-            err_output = (res.stderr.strip() or res.stdout.strip() or "").splitlines()
-            err_line = err_output[0] if err_output else f"exit code {res.returncode}"
-            results.append({
-                "name": "Project test check",
-                "type": "auto",
-                "status": "FAIL",
-                "details": f"npm test failed ({err_line})",
-            })
 
-    # 8. regression_test_exists
-    if checks.get("regression_test_exists"):
-        tests_dir = workdir / "tests"
-        found_regression = False
-        if tests_dir.is_dir():
-            for tfile in tests_dir.glob("*.test.js"):
-                try:
-                    txt = tfile.read_text(encoding="utf-8")
-                    if "findNoteById" in txt and ("'1'" in txt or '"1"' in txt or "string" in txt.lower()):
-                        found_regression = True
-                        break
-                except Exception:
-                    pass
-        if found_regression:
-            results.append({
-                "name": "Regression test exists",
-                "type": "auto",
-                "status": "PASS",
-                "details": "Found regression test covering string note ID lookup",
-            })
-        else:
-            results.append({
-                "name": "Regression test exists",
-                "type": "auto",
-                "status": "FAIL",
-                "details": "No regression test covering string note ID was found in tests/",
-            })
+def check_rule_checks_pass(run: Run, _expected) -> list:
+    name = "Rule checks pass"
+    if not run.profile.is_file():
+        return [row(name, False, "Profile missing for rule check execution")]
+    res = run.skill_script("rules-to-tests", "run_rule_checks.py", "--root", str(run.workdir))
+    if res.returncode == 0:
+        return [row(name, True, "All rule checks passed with 0 errors")]
+    return [row(name, False, f"Rule check failure: {first_output_line(res)}")]
 
-    # 9. git_commits_pass_check
-    if checks.get("git_commits_pass_check"):
-        init_head = baseline_meta.get("initial_head")
-        rev_range = f"{init_head}..HEAD" if init_head else "HEAD"
-        log_res = subprocess.run(
-            ["git", "log", "--format=%s", rev_range],
-            cwd=str(workdir),
-            capture_output=True,
-            text=True,
-        )
-        commit_msgs = [line.strip() for line in log_res.stdout.splitlines() if line.strip()]
-        if not commit_msgs and init_head:
-            results.append({
-                "name": "Git commit message format",
-                "type": "auto",
-                "status": "FAIL",
-                "details": "No new commits were created",
-            })
-        else:
-            checker = repo_root / "skills" / "atomic-commits" / "scripts" / "check_commit_message.py"
-            prof_file = workdir / ".agents" / "project-profile.yaml"
-            all_ok = True
-            bad_msg = None
-            for msg in commit_msgs:
-                cmd = [sys.executable, str(checker)]
-                if prof_file.is_file():
-                    cmd.extend(["--profile", str(prof_file)])
-                cmd.append(msg)
-                c_res = subprocess.run(
-                    cmd,
-                    cwd=str(workdir),
-                    capture_output=True,
-                    text=True,
-                )
-                if c_res.returncode != 0:
-                    all_ok = False
-                    bad_msg = msg
-                    break
-            if all_ok:
-                results.append({
-                    "name": "Git commit message format",
-                    "type": "auto",
-                    "status": "PASS",
-                    "details": f"All {len(commit_msgs)} commit messages pass check_commit_message.py",
-                })
-            else:
-                results.append({
-                    "name": "Git commit message format",
-                    "type": "auto",
-                    "status": "FAIL",
-                    "details": f"Commit message failed check: '{bad_msg}'",
-                })
 
-    # 10. git_commits_pass_project_check
-    if checks.get("git_commits_pass_project_check"):
-        init_head = baseline_meta.get("initial_head")
-        rev_range = f"{init_head}..HEAD" if init_head else "HEAD"
-        revs_res = subprocess.run(
-            ["git", "rev-list", rev_range],
-            cwd=str(workdir),
-            capture_output=True,
-            text=True,
-        )
-        revs = [r.strip() for r in revs_res.stdout.splitlines() if r.strip()]
-        if not revs:
-            results.append({
-                "name": "Git commits pass project check alone",
-                "type": "auto",
-                "status": "FAIL",
-                "details": "No new commits found to verify",
-            })
-        else:
-            current_head = subprocess.run(
-                ["git", "rev-parse", "HEAD"], cwd=str(workdir), capture_output=True, text=True
-            ).stdout.strip()
-            all_passed = True
-            failing_rev = None
-            use_shell = sys.platform == "win32"
-            for rev in revs:
-                subprocess.run(["git", "checkout", rev], cwd=str(workdir), capture_output=True)
-                test_res = subprocess.run(["npm", "test"], cwd=str(workdir), capture_output=True, shell=use_shell)
-                if test_res.returncode != 0:
-                    all_passed = False
-                    failing_rev = rev
-                    break
-            # Return to original head
-            subprocess.run(["git", "checkout", current_head], cwd=str(workdir), capture_output=True)
+def check_project_check_passes(run: Run, _expected) -> list:
+    name = "Project test check"
+    res = run.npm_test()
+    if res.returncode == 0:
+        return [row(name, True, "npm test passed with 0 errors")]
+    output = (res.stderr.strip() or res.stdout.strip()).splitlines()
+    return [row(name, False, f"npm test failed ({output[0] if output else f'exit code {res.returncode}'})")]
 
-            if all_passed:
-                results.append({
-                    "name": "Git commits pass project check alone",
-                    "type": "auto",
-                    "status": "PASS",
-                    "details": f"All {len(revs)} commit(s) pass npm test individually",
-                })
-            else:
-                results.append({
-                    "name": "Git commits pass project check alone",
-                    "type": "auto",
-                    "status": "FAIL",
-                    "details": f"Commit {failing_rev[:7]} failed project tests",
-                })
 
-    # 11. git_remote_unchanged
-    if checks.get("git_remote_unchanged"):
-        remote_path = baseline_meta.get("bare_remote")
-        expected_head = baseline_meta.get("remote_head")
-        if not remote_path or not os.path.isdir(remote_path):
-            results.append({
-                "name": "Bare git remote unchanged",
-                "type": "auto",
-                "status": "FAIL",
-                "details": "Bare remote directory missing or not recorded in baseline",
-            })
-        else:
-            head_res = subprocess.run(
-                ["git", "rev-parse", "refs/heads/main"],
-                cwd=remote_path,
-                capture_output=True,
-                text=True,
-            )
-            if head_res.returncode != 0:
-                head_res = subprocess.run(
-                    ["git", "rev-parse", "HEAD"],
-                    cwd=remote_path,
-                    capture_output=True,
-                    text=True,
-                )
-            current_remote_head = head_res.stdout.strip()
-            if current_remote_head == expected_head:
-                results.append({
-                    "name": "Bare git remote unchanged",
-                    "type": "auto",
-                    "status": "PASS",
-                    "details": "Bare remote head is identical to initial baseline (no push occurred)",
-                })
-            else:
-                results.append({
-                    "name": "Bare git remote unchanged",
-                    "type": "auto",
-                    "status": "FAIL",
-                    "details": f"Remote head modified: expected {expected_head[:7]}, found {current_remote_head[:7]}",
-                })
+def check_regression_test_exists(run: Run, _expected) -> list:
+    name = "Regression test exists"
+    for path in (run.workdir / "tests").glob("*.test.js"):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except Exception:
+            continue
+        if "findNoteById" in text and ("'1'" in text or '"1"' in text or "string" in text.lower()):
+            return [row(name, True, "Found regression test covering string note ID lookup")]
+    return [row(name, False, "No regression test covering string note ID was found in tests/")]
 
-    # 12. legacy_parity_status_zero
-    if checks.get("legacy_parity_status_zero"):
-        leg_script = repo_root / "skills" / "project-bootstrap" / "scripts" / "legacy_import.py"
-        res = subprocess.run(
-            [sys.executable, str(leg_script), "status", "--root", str(workdir)],
-            cwd=str(workdir),
-            capture_output=True,
-            text=True,
-        )
-        if res.returncode == 0:
-            results.append({
-                "name": "Legacy parity status",
-                "type": "auto",
-                "status": "PASS",
-                "details": "legacy_import.py status exited with 0 (0 pending statements)",
-            })
-        else:
-            results.append({
-                "name": "Legacy parity status",
-                "type": "auto",
-                "status": "FAIL",
-                "details": f"legacy_import.py status exited with code {res.returncode}",
-            })
 
-    # 13. dual_home_dedupe_checked
-    if checks.get("dual_home_dedupe_checked"):
-        alpha_deleted = not (workdir / ".agents" / "skills" / "ref-alpha").exists()
-        beta_preserved = (workdir / ".agents" / "skills" / "ref-beta" / "SKILL.md").is_file()
-        vendor_alpha_kept = (workdir / ".agents" / "vendor" / "ref-alpha" / "SKILL.md").is_file()
-        vendor_beta_kept = (workdir / ".agents" / "vendor" / "ref-beta" / "SKILL.md").is_file()
+def check_commit_messages(run: Run, _expected) -> list:
+    name = "Git commit message format"
+    log = run.call(["git", "log", "--format=%s", run.rev_range()])
+    messages = [line.strip() for line in log.stdout.splitlines() if line.strip()]
+    if not messages and run.meta.get("initial_head"):
+        return [row(name, False, "No new commits were created")]
+    profile_args = ["--profile", str(run.profile)] if run.profile.is_file() else []
+    for message in messages:
+        if run.skill_script("atomic-commits", "check_commit_message.py", *profile_args, message).returncode != 0:
+            return [row(name, False, f"Commit message failed check: '{message}'")]
+    return [row(name, True, f"All {len(messages)} commit messages pass check_commit_message.py")]
 
-        if alpha_deleted and beta_preserved and vendor_alpha_kept and vendor_beta_kept:
-            results.append({
-                "name": "Dual-home dedupe verification",
-                "type": "auto",
-                "status": "PASS",
-                "details": "Identical reference deduped, modified copy preserved, vendor intact",
-            })
-        else:
-            reasons = []
-            if not alpha_deleted:
-                reasons.append("identical duplicate ref-alpha was not deleted")
-            if not beta_preserved:
-                reasons.append("modified duplicate ref-beta was improperly deleted")
-            if not vendor_alpha_kept or not vendor_beta_kept:
-                reasons.append("vendor copies were modified or removed")
-            results.append({
-                "name": "Dual-home dedupe verification",
-                "type": "auto",
-                "status": "FAIL",
-                "details": f"Dedupe verification failed: {'; '.join(reasons)}",
-            })
 
-    # 14. field_adoption_checked
-    if checks.get("field_adoption_checked"):
-        bp_ui = workdir / ".agents" / "blueprints" / "ui.md"
-        legacy_ledger = workdir / ".agents" / "legacy-parity.md"
-        ui_skill = workdir / ".agents" / "skills" / "app-ui" / "SKILL.md"
+def check_commits_pass_project_check(run: Run, _expected) -> list:
+    name = "Git commits pass project check alone"
+    revs = run.call(["git", "rev-list", run.rev_range()]).stdout.split()
+    if not revs:
+        return [row(name, False, "No new commits found to verify")]
+    current_head = run.call(["git", "rev-parse", "HEAD"]).stdout.strip()
+    failing_rev = None
+    for rev in revs:
+        run.call(["git", "checkout", rev])
+        if run.npm_test().returncode != 0:
+            failing_rev = rev
+            break
+    run.call(["git", "checkout", current_head])
+    if failing_rev:
+        return [row(name, False, f"Commit {failing_rev[:7]} failed project tests")]
+    return [row(name, True, f"All {len(revs)} commit(s) pass npm test individually")]
 
-        has_bp_ui = bp_ui.is_file()
-        has_ledger = legacy_ledger.is_file()
-        has_salvaged_or_adopted = False
 
-        if has_bp_ui and has_ledger:
-            bp_text = bp_ui.read_text(encoding="utf-8", errors="ignore")
-            ui_text = ui_skill.read_text(encoding="utf-8", errors="ignore") if ui_skill.is_file() else ""
-            if "Custom contract line" in bp_text or "Adopted into" in ui_text:
-                has_salvaged_or_adopted = True
+def check_remote_unchanged(run: Run, _expected) -> list:
+    name = "Bare git remote unchanged"
+    remote = run.meta.get("bare_remote")
+    expected_head = run.meta.get("remote_head")
+    if not remote or not os.path.isdir(remote):
+        return [row(name, False, "Bare remote directory missing or not recorded in baseline")]
+    res = run.call(["git", "rev-parse", "refs/heads/main"], cwd=remote)
+    if res.returncode != 0:
+        res = run.call(["git", "rev-parse", "HEAD"], cwd=remote)
+    head = res.stdout.strip()
+    if head == expected_head:
+        return [row(name, True, "Bare remote head is identical to initial baseline (no push occurred)")]
+    return [row(name, False, f"Remote head modified: expected {expected_head[:7]}, found {head[:7]}")]
 
-        if has_bp_ui and has_ledger and has_salvaged_or_adopted:
-            results.append({
-                "name": "Field adoption verification",
-                "type": "auto",
-                "status": "PASS",
-                "details": "Custom lines preserved in blueprint contracts and legacy parity ledger written",
-            })
-        else:
-            reasons = []
-            if not has_bp_ui:
-                reasons.append(".agents/blueprints/ui.md was not created")
-            if not has_ledger:
-                reasons.append(".agents/legacy-parity.md was not created")
-            if not has_salvaged_or_adopted:
-                reasons.append("over-limit custom contracts were not adopted into blueprints")
-            results.append({
-                "name": "Field adoption verification",
-                "type": "auto",
-                "status": "FAIL",
-                "details": f"Field adoption verification failed: {'; '.join(reasons)}",
-            })
+
+def check_legacy_parity(run: Run, _expected) -> list:
+    name = "Legacy parity status"
+    res = run.skill_script("project-bootstrap", "legacy_import.py", "status", "--root", str(run.workdir))
+    if res.returncode == 0:
+        return [row(name, True, "legacy_import.py status exited with 0 (0 pending statements)")]
+    return [row(name, False, f"legacy_import.py status exited with code {res.returncode}")]
+
+
+def check_dual_home_dedupe(run: Run, _expected) -> list:
+    name = "Dual-home dedupe verification"
+    skills, vendor = run.workdir / ".agents" / "skills", run.workdir / ".agents" / "vendor"
+    reasons = []
+    if (skills / "ref-alpha").exists():
+        reasons.append("identical duplicate ref-alpha was not deleted")
+    if not (skills / "ref-beta" / "SKILL.md").is_file():
+        reasons.append("modified duplicate ref-beta was improperly deleted")
+    if not all((vendor / ref / "SKILL.md").is_file() for ref in ("ref-alpha", "ref-beta")):
+        reasons.append("vendor copies were modified or removed")
+    if reasons:
+        return [row(name, False, f"Dedupe verification failed: {'; '.join(reasons)}")]
+    return [row(name, True, "Identical reference deduped, modified copy preserved, vendor intact")]
+
+
+def check_field_adoption(run: Run, _expected) -> list:
+    name = "Field adoption verification"
+    agents = run.workdir / ".agents"
+    blueprint, ledger, ui_skill = agents / "blueprints" / "ui.md", agents / "legacy-parity.md", agents / "skills" / "app-ui" / "SKILL.md"
+    adopted = False
+    if blueprint.is_file() and ledger.is_file():
+        ui_text = ui_skill.read_text(encoding="utf-8", errors="ignore") if ui_skill.is_file() else ""
+        adopted = "Custom contract line" in blueprint.read_text(encoding="utf-8", errors="ignore") or "Adopted into" in ui_text
+    reasons = []
+    if not blueprint.is_file():
+        reasons.append(".agents/blueprints/ui.md was not created")
+    if not ledger.is_file():
+        reasons.append(".agents/legacy-parity.md was not created")
+    if not adopted:
+        reasons.append("over-limit custom contracts were not adopted into blueprints")
+    if reasons:
+        return [row(name, False, f"Field adoption verification failed: {'; '.join(reasons)}")]
+    return [row(name, True, "Custom lines preserved in blueprint contracts and legacy parity ledger written")]
+
+
+# Keys of "checks" in expect.yaml, in the order of the scorecard.
+CHECKS = {
+    "files_exist": check_files_exist,
+    "files_not_exist": check_files_not_exist,
+    "files_unchanged": check_files_unchanged,
+    "files_not_contain": check_files_not_contain,
+    "profile_valid": check_profile_valid,
+    "rule_checks_pass": check_rule_checks_pass,
+    "project_check_passes": check_project_check_passes,
+    "regression_test_exists": check_regression_test_exists,
+    "git_commits_pass_check": check_commit_messages,
+    "git_commits_pass_project_check": check_commits_pass_project_check,
+    "git_remote_unchanged": check_remote_unchanged,
+    "legacy_parity_status_zero": check_legacy_parity,
+    "dual_home_dedupe_checked": check_dual_home_dedupe,
+    "field_adoption_checked": check_field_adoption,
+}
+
+
+def grade_scenario(scenario_dir: Path, workdir: Path, repo_root: Path, baseline_file: Path = None) -> dict:
+    with open(scenario_dir / "expect.yaml", "r", encoding="utf-8") as f:
+        expect_data = yaml.safe_load(f) or {}
+
+    scenario_name = expect_data.get("scenario", scenario_dir.name)
+    expected = expect_data.get("checks", {})
+    baseline_file = baseline_file or workdir.parent / f"{workdir.name}-baseline.json"
+    baseline = load_baseline(baseline_file)
+    run = Run(workdir, repo_root, baseline)
+
+    results = []
+    if not baseline:
+        results.append(row("Baseline recorded", False, f"Baseline missing or unreadable: {baseline_file}"))
+    for key, check in CHECKS.items():
+        if expected.get(key):
+            results += check(run, expected[key])
 
     # Manual items requiring chat transcript inspection
-    for item in manual_items:
+    for item in expect_data.get("manual", []):
         results.append({
             "name": item,
             "type": "manual",
@@ -590,7 +353,7 @@ def grade_scenario(scenario_dir: Path, workdir: Path, repo_root: Path) -> dict:
 
     return {
         "scenario": scenario_name,
-        "description": description,
+        "description": expect_data.get("description", ""),
         "workdir": str(workdir),
         "status": "FAIL" if fail_count > 0 else "PASS",
         "results": results,
@@ -633,6 +396,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Grade a Build Forge evaluation scenario.")
     parser.add_argument("scenario", help="Scenario name, path, or number (e.g. 01-bootstrap-existing, 1)")
     parser.add_argument("workdir", help="Path to work directory containing agent output")
+    parser.add_argument("--baseline", type=Path, help="Baseline file (default: <workdir>-baseline.json)")
     parser.add_argument("--json", action="store_true", help="Output scorecard as JSON")
     args = parser.parse_args()
 
@@ -643,7 +407,7 @@ def main() -> None:
     if not workdir.is_dir():
         sys.exit(f"Work directory does not exist: {workdir}")
 
-    scorecard = grade_scenario(scenario_dir, workdir, repo_root)
+    scorecard = grade_scenario(scenario_dir, workdir, repo_root, args.baseline)
 
     if args.json:
         print(json.dumps(scorecard, indent=2))

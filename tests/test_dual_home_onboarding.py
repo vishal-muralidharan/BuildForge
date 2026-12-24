@@ -33,7 +33,7 @@ def sha256_file(path: Path) -> str:
 
 def test_dual_home_onboarding():
     repo_root = Path(__file__).resolve().parent.parent
-    fixture_dir = repo_root / "tests" / "fixtures" / "dual-home-onboarding"
+    fixture_dir = repo_root / "tests" / "evals" / "fixtures" / "dual-home-onboarding"
     assert fixture_dir.is_dir(), f"Fixture directory missing: {fixture_dir}"
 
     leg_script = repo_root / "skills" / "project-bootstrap" / "scripts" / "legacy_import.py"

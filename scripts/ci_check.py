@@ -267,19 +267,18 @@ def check_feature_delivery_workflows(skills_dir, errors):
         errors.append(f"Failed to read feature-delivery/SKILL.md: {e}")
         return
 
-    workflow_files = [
-        "references/workflows/fix-bug.md",
-        "references/workflows/review-changes.md",
-        "references/workflows/release-prep.md"
-    ]
-    for rel_path in workflow_files:
-        full_path = os.path.join(fd_dir, rel_path)
-        if not os.path.isfile(full_path):
-            errors.append(f"Workflow reference missing: '{full_path}' does not exist.")
-            continue
-        if rel_path not in skill_text:
-            errors.append(f"Workflow reference not linked: '{rel_path}' is not linked in feature-delivery/SKILL.md.")
+    on_disk = {f"references/workflows/{p.name}" for p in Path(fd_dir, "references", "workflows").glob("*.md")}
+    linked = set(re.findall(r"references/workflows/[\w-]+\.md", skill_text))
+    for rel_path in sorted(linked - on_disk):
+        errors.append(f"Workflow reference missing: '{rel_path}' is linked in feature-delivery/SKILL.md but does not exist.")
+    for rel_path in sorted(on_disk - linked):
+        errors.append(f"Workflow reference not linked: '{rel_path}' is not linked in feature-delivery/SKILL.md.")
 
+    for rel_path in sorted(on_disk):
+        # branch-mode.md is a command reference and not a staged workflow, so it has other sections.
+        if rel_path.endswith("/branch-mode.md"):
+            continue
+        full_path = os.path.join(fd_dir, rel_path)
         try:
             with open(full_path, "r", encoding="utf-8") as wf:
                 wf_text = wf.read()
@@ -497,57 +496,6 @@ def run_link_tests(repo_root, errors):
         with open(claude_ptr, "r", encoding="utf-8") as f:
             if f.read() != "Custom instructions":
                 errors.append("Link test failure: Pointer file was overwritten by link command.")
-
-
-def run_allowlist_fixture_tests(repo_root, errors):
-    """Fixture tests: prove that each allowlist guard case fails as expected."""
-    import json
-    import shutil
-
-    with tempfile.TemporaryDirectory() as tmp:
-        fake_skills = os.path.join(tmp, "skills")
-        os.makedirs(fake_skills)
-
-        # Seed one allowed skill so integrity/pack checks have realistic context.
-        allowed_skill = os.path.join(fake_skills, "atomic-commits")
-        os.makedirs(allowed_skill)
-        with open(os.path.join(allowed_skill, "SKILL.md"), "w", encoding="utf-8") as f:
-            f.write("---\nname: atomic-commits\ndescription: ok\n---\nContent.\n")
-
-        # --- Fixture A: unlisted folder in skills/ ---
-        unlisted_dir = os.path.join(fake_skills, "third-party-skill")
-        os.makedirs(unlisted_dir)
-        fixture_errors = []
-        check_allowlist_skills(fake_skills, fixture_errors)
-        if not any("third-party-skill" in e for e in fixture_errors):
-            errors.append(
-                "Allowlist fixture A failed: unlisted skills/ folder did not trigger an error."
-            )
-        shutil.rmtree(unlisted_dir)
-
-        # --- Fixture B: integrity.json with unlisted skill path ---
-        integrity_path = os.path.join(tmp, "integrity.json")
-        with open(integrity_path, "w", encoding="utf-8") as f:
-            json.dump({"skills/third-party-skill/SKILL.md": "abc123"}, f)
-        fixture_errors = []
-        check_allowlist_integrity(integrity_path, fixture_errors)
-        if not any("third-party-skill" in e for e in fixture_errors):
-            errors.append(
-                "Allowlist fixture B failed: integrity.json with unlisted skill did not trigger an error."
-            )
-        os.remove(integrity_path)
-
-        # --- Fixture C: npm pack file list with unlisted skill ---
-        fake_pack_output = json.dumps([{"files": [
-            {"path": "skills/atomic-commits/SKILL.md"},
-            {"path": "skills/third-party-skill/SKILL.md"},
-        ]}])
-        fixture_errors = []
-        check_allowlist_pack_output(fake_pack_output, fixture_errors)
-        if not any("third-party-skill" in e for e in fixture_errors):
-            errors.append(
-                "Allowlist fixture C failed: npm pack output with unlisted skill did not trigger an error."
-            )
 
 
 def check_allowlist_skills(skills_dir, errors):
@@ -800,306 +748,38 @@ def run_references_tests(repo_root, errors):
             errors.append("References test failure: vendor directory still exists after remove.")
 
 
-def run_legacy_parity_fixture_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_legacy_import.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], env=env, capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"Legacy parity importer tests failed:\n{res.stderr or res.stdout}")
-
-    routing_script = os.path.join(repo_root, "tests", "test_legacy_import_routing.py")
-    if os.path.isfile(routing_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", routing_script], env=env, capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"Legacy parity routing tests failed:\n{res.stderr or res.stdout}")
-
-
-def run_lifecycle_fixture_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_lifecycle.py")
-    if os.path.isfile(test_script):
-        res = subprocess.run([sys.executable, test_script], capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"Lifecycle integration tests failed:\n{res.stderr or res.stdout}")
-
-
-def run_eval_grader_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_eval_grader.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, test_script], env=env, capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"Evaluation grader fixture tests failed:\n{res.stderr or res.stdout}")
-
-
-def run_render_custom_block_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_render_custom_blocks.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, test_script], env=env, capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"Render custom block tests failed:\n{res.stderr or res.stdout}")
-
-    salvage_script = os.path.join(repo_root, "tests", "test_render_salvage.py")
-    if os.path.isfile(salvage_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, salvage_script], env=env, capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"Render salvage tests failed:\n{res.stderr or res.stdout}")
-
-
-def run_validate_profile_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_validate_profile.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, test_script], env=env, capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"Profile validation tests failed:\n{res.stderr or res.stdout}")
-
-
-def run_suggest_scope_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_suggest_scope.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, test_script], env=env, capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"Suggest scope tests failed:\n{res.stderr or res.stdout}")
-
-
-def run_dual_home_onboarding_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_dual_home_onboarding.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, test_script], env=env, capture_output=True, text=True)
-        if res.returncode != 0:
-            errors.append(f"Dual-home onboarding integration tests failed:\n{res.stderr or res.stdout}")
-
-
-def check_py_ast_lint(repo_root, errors):
-    lint_py = os.path.join(repo_root, "scripts", "lint_py.py")
-    if os.path.isfile(lint_py):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", lint_py], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Python AST lint checks failed:\n{res.stdout}\n{res.stderr}".strip())
-
-
-def run_check_sync_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_check_sync.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Check sync and mdscan tests failed:\n{res.stderr or res.stdout}".strip())
-
-
-def check_skill_contracts_rule(repo_root, errors):
-    contracts_py = os.path.join(repo_root, "scripts", "skill_contracts.py")
-    if os.path.isfile(contracts_py):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", contracts_py], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Skill contracts check failed:\n{res.stdout}\n{res.stderr}".strip())
-
-
-def run_skill_contracts_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_skill_contracts.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Skill contracts tests failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_project_blueprints_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_project_blueprints.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Project blueprints integration tests failed:\n{res.stderr or res.stdout}".strip())
-
-    lifecycle_script = os.path.join(repo_root, "tests", "test_blueprint_lifecycle.py")
-    if os.path.isfile(lifecycle_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", lifecycle_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Blueprint lifecycle integration tests failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_field_adoption_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_field_adoption.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Field adoption integration test failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_maintainer_tooling_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_maintainer_tooling.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Maintainer tooling test failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_hazard_sweep_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_hazard_sweep.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Hazard sweep test failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_rule_packs_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_rule_packs.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Rule packs test failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_update_tests(repo_root, errors):
-    test_script = os.path.join(repo_root, "tests", "test_update.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Safe update test failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_vet_tests(repo_root, errors):
-    test_path = os.path.join(repo_root, "tests", "test_vet.py")
-    if os.path.isfile(test_path):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", "-m", "unittest", "tests/test_vet.py"], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Vetting scanner tests failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_cli_flags_tests(repo_root, errors):
-    test_path = os.path.join(repo_root, "tests", "test_cli_flags.py")
-    if os.path.isfile(test_path):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", "-m", "unittest", "tests/test_cli_flags.py"], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"CLI flags tests failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_preservation_tests(repo_root, errors):
-    test_path = os.path.join(repo_root, "tests", "test_check_preservation.py")
-    if os.path.isfile(test_path):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_path], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Preservation check tests failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_published_root_tests(repo_root, errors):
-    test_path = os.path.join(repo_root, "tests", "test_doctor_published_root.py")
-    if os.path.isfile(test_path):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_path], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Doctor published root tests failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_installer_bytecode_tests(repo_root, errors):
-    test_path = os.path.join(repo_root, "tests", "test_installer_bytecode.py")
-    if os.path.isfile(test_path):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_path], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Installer bytecode tests failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_docs_truth_check(repo_root, errors):
-    script_path = os.path.join(repo_root, "scripts", "check_docs_truth.py")
-    if os.path.isfile(script_path):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", script_path, "--root", repo_root], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Docs truth check failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_pycache_tolerance_tests(repo_root, errors):
-    if os.environ.get("_BF_PYCACHE_TESTING") == "1":
-        return
-    test_script = os.path.join(repo_root, "tests", "test_pycache_tolerance.py")
-    if os.path.isfile(test_script):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        env["_BF_PYCACHE_TESTING"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_script], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Pycache tolerance tests failed:\n{res.stderr or res.stdout}".strip())
-
-
-def run_package_clean_room_check(repo_root, errors):
-    script_path = os.path.join(repo_root, "scripts", "check_package.py")
-    if os.path.isfile(script_path):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", script_path, "--root", repo_root], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"Package clean room check failed:\n{res.stderr or res.stdout}".strip())
-
-
-def check_dogfood(repo_root, errors):
-    dogfood_script = os.path.join(repo_root, "scripts", "dogfood.py")
-    if not os.path.isfile(dogfood_script):
-        return
-    res = subprocess.run([sys.executable, "-B", dogfood_script, "check"], cwd=repo_root, capture_output=True, text=True)
+def run_script(repo_root, errors, script, *args, env=None):
+    """Run 1 Python script of the repo and record its output when it fails."""
+    res = subprocess.run([sys.executable, "-B", os.path.join(repo_root, script), *args], cwd=repo_root, capture_output=True, text=True, env=env)
     if res.returncode != 0:
-        errors.append(f"Dogfood check failed:\n{res.stderr or res.stdout}".strip())
+        errors.append(f"{script} failed:\n{res.stdout}\n{res.stderr}".strip())
 
 
-def run_unit_test_file(repo_root, errors, filename, label):
-    """Run 1 unittest file under tests/ and record a failure."""
-    test_path = os.path.join(repo_root, "tests", filename)
-    if os.path.isfile(test_path):
-        env = os.environ.copy()
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        res = subprocess.run([sys.executable, "-B", test_path], cwd=repo_root, capture_output=True, text=True, env=env)
-        if res.returncode != 0:
-            errors.append(f"{label} failed:\n{res.stderr or res.stdout}".strip())
-
-
-def unit_test(filename, label):
-    """Return a check that runs 1 test file with run_unit_test_file."""
+def script_check(script, *args):
+    """Return a check that runs 1 script of the repo."""
     def check(repo_root, errors):
-        run_unit_test_file(repo_root, errors, filename, label)
+        run_script(repo_root, errors, script, *args)
     return check
+
+
+# Extra environment for test files that need it. A test file does not run when its variables are already
+# set, because then this process was started by that same test, and it would start itself again.
+TEST_ENV = {"test_pycache_tolerance.py": {"_BF_PYCACHE_TESTING": "1"}}
+
+
+def find_test_files():
+    """Return a check for every tests/test_*.py file. test_check_sync.py becomes "test-check-sync"."""
+    def test_check(filename):
+        extra = TEST_ENV.get(filename, {})
+
+        def check(repo_root, errors):
+            if extra and all(os.environ.get(k) == v for k, v in extra.items()):
+                return
+            run_script(repo_root, errors, f"tests/{filename}", env={**os.environ, **extra})
+        return check
+
+    files = sorted(p.name for p in Path(__file__).resolve().parent.parent.glob("tests/test_*.py"))
+    return {name[:-len(".py")].replace("_", "-"): test_check(name) for name in files}
 
 
 def on_skills_dir(func):
@@ -1111,19 +791,19 @@ def on_skills_dir(func):
 
 # Fast checks that read the repo. They run 1 at a time, before the tests.
 STRUCTURE_CHECKS = {
-    "dogfood": check_dogfood,
+    "dogfood": script_check("scripts/dogfood.py", "check"),
     "skills": on_skills_dir(check_skills),
     "placeholders": on_skills_dir(check_skill_placeholders),
     "triggers": check_triggers_yaml,
-    "contracts": check_skill_contracts_rule,
+    "contracts": script_check("scripts/skill_contracts.py"),
     "python": check_python_files,
-    "lint": check_py_ast_lint,
+    "lint": script_check("scripts/lint_py.py"),
     "cache": check_no_cache_or_pyc,
     "dashes": on_skills_dir(check_dashes),
     "workflows": on_skills_dir(check_feature_delivery_workflows),
     "allowlist": check_allowlist,
     "integrity": check_integrity_manifest,
-    "docs-truth": run_docs_truth_check,
+    "docs-truth": script_check("scripts/check_docs_truth.py"),
 }
 
 # Tests that start their own processes and write only to temp folders. They run in parallel,
@@ -1132,39 +812,8 @@ TEST_CHECKS = {
     "smoke": run_smoke_test,
     "links": run_link_tests,
     "references": run_references_tests,
-    "vet": run_vet_tests,
-    "cli-flags": run_cli_flags_tests,
-    "legacy-parity": run_legacy_parity_fixture_tests,
-    "lifecycle": run_lifecycle_fixture_tests,
-    "eval-grader": run_eval_grader_tests,
-    "render": run_render_custom_block_tests,
-    "validate-profile": run_validate_profile_tests,
-    "suggest-scope": run_suggest_scope_tests,
-    "dual-home": run_dual_home_onboarding_tests,
-    "check-sync": run_check_sync_tests,
-    "contracts-tests": run_skill_contracts_tests,
-    "blueprints": run_project_blueprints_tests,
-    "field-adoption": run_field_adoption_tests,
-    "maintainer-tooling": run_maintainer_tooling_tests,
-    "hazard-sweep": run_hazard_sweep_tests,
-    "rule-packs": run_rule_packs_tests,
-    "update": run_update_tests,
-    "allowlist-fixtures": run_allowlist_fixture_tests,
-    "pycache": run_pycache_tolerance_tests,
-    "preservation": run_preservation_tests,
-    "published-root": run_published_root_tests,
-    "installer-bytecode": run_installer_bytecode_tests,
-    "tiers": unit_test("test_tiers.py", "Tier tests"),
-    "detect-stack": unit_test("test_detect_stack.py", "Stack detection tests"),
-    "legacy-links": unit_test("test_legacy_import_links.py", "Legacy import link tests"),
-    "generated-paths": unit_test("test_validate_generated_paths.py", "Generated path validation tests"),
-    "profile-default": unit_test("test_profile_default.py", "Profile default tests"),
-    "template-defaults": unit_test("test_template_defaults.py", "Profile template tests"),
-    "link-message": unit_test("test_link_message.py", "Link message tests"),
-    "project-readme": unit_test("test_project_readme.py", "Project readme tests"),
-    "skill-registry": unit_test("test_skill_registry.py", "Skill registry tests"),
-    "ci-selection": unit_test("test_ci_check_selection.py", "CI check selection tests"),
-    "package": run_package_clean_room_check,
+    "package": script_check("scripts/check_package.py"),
+    **find_test_files(),
 }
 
 

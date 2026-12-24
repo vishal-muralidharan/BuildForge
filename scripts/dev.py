@@ -13,6 +13,7 @@ Usage:
   python3 scripts/dev.py release-plan
 """
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -24,7 +25,6 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-
 _orig_run = subprocess.run
 
 
@@ -133,15 +133,16 @@ def cmd_new_skill(args, repo_root: Path) -> None:
         tiers_data[args.tier].sort()
     tiers_path.write_text(json.dumps(tiers_data, indent=2) + "\n", encoding="utf-8")
 
-    # Documented skill counts ("14 pipeline skills") must follow the number of skills.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from check_docs_truth import SKILL_COUNT, count_docs
+
+    # Documented skill counts ("14 agent skills") must follow the number of skills.
     skill_total = sum(1 for e in (repo_root / "skills").iterdir() if e.is_dir() and (e / "SKILL.md").is_file())
-    for doc in ("README.md", "UPGRADING.md", "MAINTAINING.md", "maintainers/README.md"):
-        doc_path = repo_root / doc
-        if doc_path.is_file():
-            doc_text = doc_path.read_text(encoding="utf-8")
-            new_text = re.sub(r"\b\d+ (pipeline skills?)\b", lambda m: f"{skill_total} {m.group(1)}", doc_text)
-            if new_text != doc_text:
-                doc_path.write_text(new_text, encoding="utf-8")
+    for doc_path in count_docs(repo_root):
+        doc_text = doc_path.read_text(encoding="utf-8")
+        new_text = SKILL_COUNT.sub(lambda m: f"{skill_total}{m.group(2)}", doc_text)
+        if new_text != doc_text:
+            doc_path.write_text(new_text, encoding="utf-8")
 
     # Registries that fail CI when a new skill is missing from them.
     registered = []
@@ -301,13 +302,22 @@ def cmd_check(args, repo_root: Path) -> None:
         sys.exit(1)
 
 
-def is_packaged_path(rel_path: str) -> bool:
+def is_packaged_path(rel_path: str, files: list = None) -> bool:
+    """Tell if npm publishes this path. files is the list in package.json, read from the repo by default."""
+    if files is None:
+        files = json.loads((get_repo_root() / "package.json").read_text(encoding="utf-8")).get("files", [])
     norm = rel_path.replace("\\", "/")
-    if norm.startswith("skills/") or norm.startswith("bin/"):
+    if norm in ("package.json", "README.md", "LICENSE"):
         return True
-    if norm in ("README.md", "package.json", "LICENSE"):
-        return True
-    return False
+
+    def matches(pattern: str) -> bool:
+        # A pattern names a file, or a folder with everything in it. "**/" also matches no folder.
+        parts = norm.split("/")
+        parents = ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
+        return any(fnmatch.fnmatchcase(p, v) for p in parents for v in (pattern, pattern.replace("**/", "")))
+
+    included = any(matches(f) for f in files if not f.startswith("!"))
+    return included and not any(matches(f[1:]) for f in files if f.startswith("!"))
 
 
 def cmd_impact(args, repo_root: Path) -> None:
@@ -584,6 +594,28 @@ def cmd_fixture(args, repo_root: Path) -> None:
             print(f"All {checked_folders} fixture folders passed verification checks.")
 
 
+def parse_version(text: str):
+    """Return (major, minor, patch) for 'v1.2.3' or '1.2.3', or None."""
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", text or "")
+    return tuple(int(p) for p in m.groups()) if m else None
+
+
+def suggest_version(last_tag: str, package_version: str, bump: str) -> str:
+    """Add the bump to the last released version.
+
+    When package.json is already at or above the result, that version is not released yet, so return it.
+    """
+    package = parse_version(package_version) or (0, 1, 0)
+    major, minor, patch = parse_version(last_tag) or package
+    if bump == "major":
+        bumped = (major + 1, 0, 0)
+    elif bump == "minor":
+        bumped = (major, minor + 1, 0)
+    else:
+        bumped = (major, minor, patch + 1)
+    return ".".join(str(p) for p in max(bumped, package))
+
+
 def cmd_release_plan(args, repo_root: Path) -> None:
     print("Release Plan (read only)\n" + "=" * 50)
 
@@ -691,13 +723,7 @@ def cmd_release_plan(args, repo_root: Path) -> None:
         except Exception:
             pass
 
-    vparts = [int(p) for p in cur_ver.split(".")] if re.match(r"^\d+\.\d+\.\d+$", cur_ver) else [0, 1, 0]
-    if bump == "major":
-        next_ver = f"{vparts[0] + 1}.0.0"
-    elif bump == "minor":
-        next_ver = f"{vparts[0]}.{vparts[1] + 1}.0"
-    else:
-        next_ver = f"{vparts[0]}.{vparts[1]}.{vparts[2] + 1}"
+    next_ver = suggest_version(last_tag, cur_ver, bump)
 
     target_ver = getattr(args, "target_version", None)
     if target_ver:
@@ -866,6 +892,21 @@ def cmd_repo_settings(args, repo_root: Path) -> None:
             protection_data = json.loads(prot_res.stdout)
         except Exception:
             pass
+    unprotected = prot_res.returncode != 0 and "Branch not protected" in prot_res.stdout + prot_res.stderr
+
+    reviewers = None
+    env_res = subprocess.run(
+        [gh_path, "api", f"repos/{owner_repo}/environments/release"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    if env_res.returncode == 0:
+        try:
+            rules = json.loads(env_res.stdout).get("protection_rules", [])
+            reviewers = any(r.get("type") == "required_reviewers" and r.get("reviewers") for r in rules)
+        except Exception:
+            pass
 
     checks = []
     # 1. merge allowed (desired: True)
@@ -892,6 +933,16 @@ def cmd_repo_settings(args, repo_root: Path) -> None:
         enf_admins = protection_data.get("enforce_admins", {}).get("enabled", False)
         checks.append(("Enforce on administrators", enf_admins, True))
 
+        status_checks = protection_data.get("required_status_checks") or {}
+        contexts = set(status_checks.get("contexts", []))
+        for wanted in ("CI", "commit-lint"):
+            checks.append((f"Required check {wanted}", wanted in contexts, True))
+    elif unprotected:
+        checks.append((f"Branch protection on {default_branch}", False, True))
+
+    if reviewers is not None:
+        checks.append(("Release environment reviewers", reviewers, True))
+
     header = f"{'Setting':<32} {'Status':<8} {'Current':<12} {'Desired'}"
     print(header)
     print("-" * 65)
@@ -899,8 +950,12 @@ def cmd_repo_settings(args, repo_root: Path) -> None:
         status = "OK" if cur == desired else "WARN"
         print(f"{name:<32} [{status:<4}]  {str(cur):<12} {str(desired)}")
 
+    if unprotected:
+        sys.exit(1)
     if not protection_data:
         print("\nBranch protection: cannot read, check the settings page")
+    if reviewers is None:
+        print("Release environment: cannot read, check the settings page")
 
 
 def cmd_dogfood(args, repo_root: Path) -> None:

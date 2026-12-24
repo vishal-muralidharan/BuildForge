@@ -14,6 +14,9 @@ sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+from check_commits import validate_commit
 
 
 def run_cmd(cmd: list, cwd: Path, env: dict = None) -> subprocess.CompletedProcess:
@@ -101,7 +104,7 @@ class TestMergeTrailPolicy(unittest.TestCase):
         self.assertIn("PASS", res_after_merge.stdout)
 
     def test_02_commit_lint(self):
-        """commit lint accepts conventional subjects, rejects WIP, fixup!, empty subject, and 101 char subject, and skips merge commits."""
+        """commit lint accepts conventional subjects, rejects WIP, fixup!, empty subject, and 73 char subject, and skips merge commits."""
         self._init_git_repo()
         check_commits_py = REPO_ROOT / "scripts" / "check_commits.py"
 
@@ -148,15 +151,25 @@ class TestMergeTrailPolicy(unittest.TestCase):
         res_empty = run_cmd([sys.executable, str(check_commits_py), "--base", "HEAD~1", "--head", "HEAD"], self.root)
         self.assertEqual(res_empty.returncode, 1)
 
-        # Reject 101 character subject
-        long_subject = "feat(core): " + "x" * (101 - len("feat(core): "))
-        self.assertEqual(len(long_subject), 101)
+        # Reject 73 character subject
+        long_subject = "feat(core): " + "x" * (73 - len("feat(core): "))
+        self.assertEqual(len(long_subject), 73)
         (self.root / "long.txt").write_text("L", encoding="utf-8")
         run_cmd(["git", "add", "long.txt"], self.root)
         run_cmd(["git", "commit", "-m", long_subject], self.root)
         res_long = run_cmd([sys.executable, str(check_commits_py), "--base", "HEAD~1", "--head", "HEAD"], self.root)
         self.assertEqual(res_long.returncode, 1)
-        self.assertIn("exceeds 100 characters", res_long.stdout)
+        self.assertIn("exceeds 72 characters", res_long.stdout)
+
+    def test_02b_forbidden_words_need_a_word_boundary(self):
+        """Words that only start with wip or tmp pass. The bare words fail."""
+        def errors_for(subject):
+            return validate_commit({"parents": ["p"], "subject": subject})
+
+        for subject in ("fix(cli): wipe the cache", "fix: tmpdir leak on exit", "feat: " + "x" * 66):
+            self.assertEqual(errors_for(subject), [], subject)
+        for subject in ("fix: wip parser", "tmp: x", "wip", "fix: TMP file", "squash! fix: x"):
+            self.assertTrue(any("forbidden prefix" in e for e in errors_for(subject)), subject)
 
     def test_03_trail_output(self):
         """trail output shows PR number, branch and commit count and flags a direct commit."""
@@ -216,7 +229,7 @@ class TestMergeTrailPolicy(unittest.TestCase):
 
         stub_dir = Path(tempfile.mkdtemp(prefix="stub_gh_"))
         try:
-            gh_stub = stub_dir / ("gh.cmd" if sys.platform == "win32" else "gh")
+            gh_stub = stub_dir / ("gh_stub.py" if sys.platform == "win32" else "gh")
             # The stub will be called by dev.py. It must fail if called with POST/PATCH/PUT/DELETE or pr merge.
             stub_script = f"""#!{sys.executable}
 import sys, json
@@ -245,10 +258,14 @@ if mode == "compliant":
             "deleteBranchOnMerge": True
         }}))
         sys.exit(0)
+    elif "api" in args and "environments" in args[1]:
+        print(json.dumps({{"protection_rules": [{{"type": "required_reviewers", "reviewers": [{{"type": "User"}}]}}]}}))
+        sys.exit(0)
     elif "api" in args:
         print(json.dumps({{
             "required_linear_history": {{"enabled": False}},
-            "enforce_admins": {{"enabled": True}}
+            "enforce_admins": {{"enabled": True}},
+            "required_status_checks": {{"contexts": ["CI", "commit-lint"]}}
         }}))
         sys.exit(0)
 
@@ -274,7 +291,7 @@ elif mode == "forbidden_post":
     # Used to verify the stub enforces the test requirement
     pass
 
-elif mode == "403_error":
+elif mode in ("403_error", "unprotected"):
     if "repo" in args and "view" in args:
         print(json.dumps({{
             "nameWithOwner": "owner/repo",
@@ -285,6 +302,13 @@ elif mode == "403_error":
             "deleteBranchOnMerge": True
         }}))
         sys.exit(0)
+    elif "api" in args and mode == "unprotected":
+        if "environments" in args[1]:
+            print(json.dumps({{"protection_rules": []}}))
+            sys.exit(0)
+        print(json.dumps({{"message": "Branch not protected", "status": "404"}}))
+        sys.stderr.write("gh: Branch not protected (HTTP 404)\\n")
+        sys.exit(1)
     elif "api" in args:
         sys.stderr.write("HTTP 403 Forbidden\\n")
         sys.exit(1)
@@ -293,6 +317,10 @@ sys.exit(0)
 """
             gh_stub.write_text(stub_script, encoding="utf-8")
             gh_stub.chmod(gh_stub.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            if sys.platform == "win32":
+                # Windows does not read the shebang line, so a batch file starts the stub.
+                (stub_dir / "gh.cmd").write_text(f'@"{sys.executable}" "%~dp0gh_stub.py" %*\n', encoding="utf-8")
 
             env = {"PATH": f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
 
@@ -305,6 +333,9 @@ sys.exit(0)
             self.assertIn("Auto delete head branches        [OK  ]", res_comp.stdout)
             self.assertIn("Linear history required          [OK  ]", res_comp.stdout)
             self.assertIn("Enforce on administrators        [OK  ]", res_comp.stdout)
+            self.assertIn("Required check CI                [OK  ]", res_comp.stdout)
+            self.assertIn("Required check commit-lint       [OK  ]", res_comp.stdout)
+            self.assertIn("Release environment reviewers    [OK  ]", res_comp.stdout)
             self.assertNotIn("WARN", res_comp.stdout)
 
             # 2. Non-compliant mode -> WARN
@@ -319,6 +350,14 @@ sys.exit(0)
             res_403 = run_cmd([sys.executable, str(dev_py), "repo-settings"], self.root, env=env)
             self.assertEqual(res_403.returncode, 0)
             self.assertIn("cannot read, check the settings page", res_403.stdout)
+
+            # 3b. An unprotected branch is a warning and not a read error
+            (stub_dir / "mode.txt").write_text("unprotected", encoding="utf-8")
+            res_unprot = run_cmd([sys.executable, str(dev_py), "repo-settings"], self.root, env=env)
+            self.assertEqual(res_unprot.returncode, 1)
+            self.assertIn("Branch protection on main        [WARN]", res_unprot.stdout)
+            self.assertIn("Release environment reviewers    [WARN]", res_unprot.stdout)
+            self.assertNotIn("cannot read", res_unprot.stdout)
 
             # 4. Missing gh mode
             res_no_gh = run_cmd([sys.executable, str(dev_py), "repo-settings"], self.root, env={"PATH": ""})

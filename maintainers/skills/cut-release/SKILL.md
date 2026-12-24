@@ -15,48 +15,56 @@ Use this playbook to prepare a new package release of Build Forge.
 
 ## Steps
 
+These are the 9 release steps of [MAINTAINING.md](../../../MAINTAINING.md), in the same order. If the two differ, `MAINTAINING.md` is right.
+
 1. **Check release readiness**
-   Run the release planner:
    ```bash
    python3 scripts/dev.py release-plan
    ```
-   Inspect the report:
-   - Verify commits since last tag are categorized correctly.
-   - Note the recommended bump (major, minor, or patch).
-   - Check that `CHANGELOG.md` has bullet entries under `## [Unreleased]`.
-   - Check that git working tree is clean.
+   Check the commit types since the last tag, the recommended bump, the entries under `## [Unreleased]` in `CHANGELOG.md`, and that the working tree is clean.
 
-2. **Execute comprehensive verification**
-   Run the full maintainer test suite through the installed pipeline:
+2. **Update the version**
+   Work on a task branch such as `chore/release-<version>`. Ask the maintainer to approve the new version in `package.json`. Move the Unreleased entries in `CHANGELOG.md` under a heading for the release.
+
+3. **Refresh the integrity manifest**
+   ```bash
+   python3 scripts/make_integrity.py
+   ```
+
+4. **Run all checks**
    ```bash
    python3 scripts/dev.py check
    python3 scripts/dev.py dogfood check
    ```
-   Ensure all checks pass with 0 failures.
 
-3. **Verify packaging dry run**
-   Confirm package contents:
+5. **Check the package and a clean install**
+   ```bash
+   python3 scripts/check_package.py
+   ```
+
+6. **Inspect the packaged files**
    ```bash
    npm pack --dry-run
    ```
-   Assert that `maintainers/` and `scripts/` are excluded from the package tarball.
+   `maintainers/` and `scripts/` must not be in the list.
 
-4. **Verify integrity manifest**
-   Confirm `integrity.json` matches current skills:
+7. **Print the pull request commands for the maintainer**
    ```bash
-   python3 scripts/make_integrity.py --check
+   git add -A
+   git commit -m "chore(release): prepare v<version>"
+   git push -u origin chore/release-<version>
+   gh pr create
+   gh pr merge <number> --merge
    ```
 
-5. **Print instructions for maintainer**
-   Print the exact steps for human execution:
+8. **Print the tag commands for the maintainer**
+   The tag must point at the merge commit on `main`.
    ```bash
-   # 1. Update version in package.json
-   # 2. Move Unreleased entries in CHANGELOG.md to release heading
-   # 3. Commit release prep
-   git commit -am "chore(release): prepare v<version>"
-   # 4. Create annotated tag
+   git switch main
+   git pull --ff-only
    git tag v<version>
-   # 5. Push tag to trigger release workflow
    git push origin v<version>
    ```
 
+9. **Print the publish step for the maintainer**
+   The maintainer publishes by hand, as step 9 in `MAINTAINING.md` describes.

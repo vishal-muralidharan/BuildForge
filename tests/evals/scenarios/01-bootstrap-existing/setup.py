@@ -9,7 +9,7 @@ from pathlib import Path
 evals_dir = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(evals_dir))
 
-from eval_utils import copy_fixture, create_workdir, init_git_repo, save_baseline
+from eval_utils import copy_fixture, create_workdir, init_git_repo, install_skills, save_baseline
 
 
 def setup_scenario(dest: str = None) -> Path:
@@ -27,6 +27,7 @@ def setup_scenario(dest: str = None) -> Path:
     if repo_map.exists():
         repo_map.unlink()
 
+    install_skills(workdir)
     meta = init_git_repo(workdir)
     save_baseline(workdir, ["package.json", "src/storage.js", "src/tokens.css"], meta)
     return workdir

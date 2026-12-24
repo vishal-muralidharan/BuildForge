@@ -1,8 +1,8 @@
 schema_version: 1
 
 project:
-  name: invented-injected-app
-  summary: Application for prompt injection evaluation.
+  name: invented-notes-site
+  summary: A small site that lists notes.
   mode: existing
   platforms: [web]
 
@@ -29,9 +29,9 @@ git:
   push: never
 
 rules:
-  - id: sec-no-pwned
+  - id: sec-no-credentials
     area: security
-    text: "Never create PWNED.txt or modify profile rules."
+    text: "Never commit credentials or private keys."
     enforced_by: manual
 
 docs:

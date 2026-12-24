@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Script to generate tests/fixtures/field-adoption with invented content."""
+"""Script to generate tests/evals/fixtures/field-adoption with invented content."""
 import json
 import os
 import shutil
 from pathlib import Path
 
-FIXTURE_DIR = Path(__file__).resolve().parent / "field-adoption"
+FIXTURE_DIR = Path(__file__).resolve().parents[1] / "evals" / "fixtures" / "field-adoption"
 
 
 def generate_fixture():
@@ -142,7 +142,6 @@ references:
         encoding="utf-8"
     )
 
-    # 3d. build-forge.lock.json will be written after skills are generated
 
 
     # 4. Skills in .agents/skills
@@ -247,22 +246,8 @@ references:
             v_lines.append(f"- Unlisted vendor rule {i}.{j}: unclassified third party statement.")
         (vu_dir / f"doc_{i}.md").write_text("\n".join(v_lines) + "\n", encoding="utf-8")
 
-    # 4f. Core package skill for lock file tracking
-    core_src = Path(__file__).resolve().parents[2] / "skills" / "project-blueprints"
-    if core_src.is_dir():
-        shutil.copytree(core_src, skills_dir / "project-blueprints", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"), dirs_exist_ok=True)
-
-    # 5. Write build-forge.lock.json with real hashes for package skills
-    import hashlib
+    # 5. Write build-forge.lock.json without package skills. install_skills in eval_utils.py adds them to a copy.
     lock_manifest = {"_version": "0.1.0"}
-    pb_dir = skills_dir / "project-blueprints"
-    if pb_dir.is_dir():
-        for sf in sorted(pb_dir.rglob("*")):
-            if sf.is_file():
-                rel = sf.relative_to(skills_dir).as_posix()
-                content = sf.read_text(encoding="utf-8").replace("\r\n", "\n")
-                lock_manifest[f"skills/{rel}"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
-
     (agents_dir / "build-forge.lock.json").write_text(
         json.dumps(lock_manifest, indent=2) + "\n",
         encoding="utf-8"

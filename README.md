@@ -1,6 +1,6 @@
 # Build Forge
 
-A build pipeline of 12 agent skills for new and existing projects: spec, bootstrap, scaffold, rule checks, and gated delivery.
+A build pipeline of 14 agent skills for new and existing projects: spec, bootstrap, scaffold, rule checks, and gated delivery.
 
 [![npm version](https://img.shields.io/npm/v/@v1006/build-forge)](https://www.npmjs.com/package/@v1006/build-forge)
 [![CI](https://github.com/vishal-muralidharan/BuildForge/actions/workflows/ci.yml/badge.svg)](https://github.com/vishal-muralidharan/BuildForge/actions/workflows/ci.yml)
@@ -49,13 +49,13 @@ python3 .agents/skills/project-bootstrap/scripts/render.py --profile .agents/pro
 
 ## Compatibility
 
-- **Runtime:** Node.js >= 18, Python 3, PyYAML (`pip install pyyaml`), and git.
-- **Agent platforms:** Works with Claude Code, OpenAI Codex, Gemini CLI, GitHub Copilot, Cursor, and Windsurf. See [COMPATIBILITY.md](COMPATIBILITY.md).
+- **Runtime:** Node.js >= 18, Python >= 3.9, PyYAML (`pip install pyyaml`), and git.
+- **Agent platforms:** Designed for Claude Code, OpenAI Codex, Gemini CLI, GitHub Copilot, Cursor, and Windsurf. The Status column in [COMPATIBILITY.md](COMPATIBILITY.md) shows which of them are verified.
 - **Agent capabilities:** File read, file edit, and shell command execution.
 
 ## What it is
 
-AI agents lose project context across sessions and drift from project rules. Every skill reads 1 project profile file as the single source of truth. New apps and existing projects then follow the same 7 gated pipeline stages from start to finish.
+AI agents lose project context across sessions and drift from project rules. Every skill reads 1 project profile file as the single source of truth. New apps and existing projects then follow the same gated pipeline, stages 0 to 8, from start to finish.
 
 ## How it adapts
 
@@ -204,7 +204,7 @@ npx @v1006/build-forge update
 `update` compares file hashes against packaged `integrity.json`, not only versions.
 It follows a strict safety order:
 1. **Verification**: If any pipeline skill was modified by hand, it stops and lists the modified files. Pass `--keep-modified <skill>` to keep your edits, or `--restore <skill>` to overwrite with the package version.
-2. **Missing core skills**: Automatically installs missing core tier skills (`project-blueprints`).
+2. **Missing core skills**: Automatically installs every missing skill of the `core` tier in `tiers.json`.
 3. **Reinstallation**: Reinstalls differing pipeline skills from the package.
 4. **Lock update**: Writes `.agents/build-forge.lock.json` with updated hashes and version.
 5. **Optional skills**: Lists new optional skills available to add with `npx @v1006/build-forge add <skill>`.
@@ -294,6 +294,7 @@ The pipeline is goal-oriented rather than task-oriented: it does not stop merely
 | 5a | Goal loop gate | `targeted-module-testing`, step 2b | All acceptance invariants from `CURRENT_GOAL.md` are evaluated. If all pass, proceed to stage 6. If any fail, re-enter loop at stage 3. |
 | 6 | Deploy (optional) | `targeted-module-testing`, step 4 | Runs only if `capabilities.deploy.enabled` is true. |
 | 7 | Report | `targeted-module-testing`, step 5 | The Post-Build Audit is written. `CURRENT_GOAL.md` marked completed; advances to next task if in a series. |
+| 8 | Hand off | `branchflow.py`, `targeted-module-testing` | Only on a task branch: `branchflow.py handoff` ran, and the user chose to approve, request changes, park, or abandon. |
 
 ## What it creates in your project
 
@@ -334,7 +335,7 @@ AGENTS.md                       # Generated: Router read by agents
 | `atomic-commits` | Enforces small, single purpose commits with checked messages. | When committing code in a project with a profile, before starting the next unit of work. |
 | `audit-and-planning` | Searches codebase, diagnoses root cause, checks rules, and writes an atomic plan. | Before starting any feature, bug fix or refactor, even for small tasks. |
 | `extend-pipeline` | Extends the pipeline with vetted, pinned third party skills. | When adding external skills, review tools, hosting recipes, or updating references. |
-| `feature-delivery` | Conductor for the build pipeline with gates between all 8 stages and opt-in branch mode. | For every task to add, build, fix, refactor or ship code in a project with a profile. |
+| `feature-delivery` | Conductor for the build pipeline with a gate after each of the stages 0 to 8 and opt-in branch mode. | For every task to add, build, fix, refactor or ship code in a project with a profile. |
 | `legal-and-settings-pages` | Adds settings, legal pages, data management, terms consent, and account deletion. | When adding settings, privacy policies, terms, GDPR/CCPA pages, or account deletion. |
 | `product-spec` | Turns rough app ideas into specs with users, core flows, milestones and steps. | At the very start of a new app, or to cut big features into milestones. |
 | `project-blueprints` | Extracts verified facts (data, tokens, UI, layout, auth, config) into queryable blueprints. | When asking what is in this codebase, inspecting schemas or tokens, or regenerating context. |
@@ -794,13 +795,13 @@ npx @v1006/build-forge verify
 Or check offline with Python:
 
 ```bash
-python .agents/skills/project-bootstrap/scripts/verify_integrity.py --root .
+python3 .agents/skills/project-bootstrap/scripts/verify_integrity.py --root .
 ```
 
 To pin a specific version during verification:
 
 ```bash
-npx @v1006/build-forge@0.1.0 verify
+npx @v1006/build-forge@0.2.0 verify
 ```
 
 ### Exit codes and output
@@ -862,7 +863,7 @@ For version migration notes and release highlights, see [CHANGELOG.md](CHANGELOG
 | `python: command not found` | `python` alias is not mapped to Python 3. | Use `python3` instead of `python` when running scripts. |
 | `python3: command not found` | `python3` alias is not installed or not in PATH. | Use `python` or `py -3` in your shell, or install Python 3 and add it to your system PATH. |
 | Agent does not see the skills | The agent scans a folder other than `.agents/skills`. | Run `npx @v1006/build-forge link`. Check the agent's skills folder in [COMPATIBILITY.md](COMPATIBILITY.md). |
-| Windows symlink errors | Windows requires elevated permissions or developer mode for directory symlinks. | Build Forge uses directory junctions and copy fallbacks. Enable Windows Developer Mode if linking fails. |
+| Windows symlink errors | Windows requires elevated permissions or developer mode for directory symlinks. | Build Forge uses symlinks with a copy fallback. Enable Windows Developer Mode if linking fails. |
 | Validator reports `unexpected keys` | YAML parser split an unquoted string on commas. | Wrap string values containing commas in double quotes in `.agents/project-profile.yaml`. |
 | `AGENTS.generated.md already exists` | `render.py` found an existing unstamped `AGENTS.md` and avoided overwriting it. | Merge changes from `AGENTS.generated.md` into `AGENTS.md`, or run `render.py --force --overwrite-unstamped`. |
 | `verify` exits with code 2 | Lock file is missing. | Run `npx @v1006/build-forge install` to write `.agents/build-forge.lock.json`. |

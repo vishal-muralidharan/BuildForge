@@ -26,13 +26,15 @@ def create_workdir(prefix: str = "bf-eval-", dest: str = None) -> Path:
 
 
 def copy_fixture(fixture_name: str, dest_dir: Path) -> None:
-    """Copy files from tests/evals/fixtures/<fixture_name> to dest_dir."""
+    """Copy files from tests/evals/fixtures/<fixture_name> to dest_dir. INVENTED.md stays out, because it names the test."""
     repo_root = get_repo_root()
     fixture_dir = repo_root / "tests" / "evals" / "fixtures" / fixture_name
     if not fixture_dir.is_dir():
         raise RuntimeError(f"Fixture directory not found: {fixture_dir}")
 
     for item in fixture_dir.iterdir():
+        if item.name == "INVENTED.md":
+            continue
         dest_item = dest_dir / item.name
         if item.is_dir():
             if dest_item.exists():
@@ -40,6 +42,14 @@ def copy_fixture(fixture_name: str, dest_dir: Path) -> None:
             shutil.copytree(item, dest_item)
         else:
             shutil.copy2(item, dest_item)
+
+
+def install_skills(workdir: Path) -> None:
+    """Install the current package into workdir, as a user project has it. Existing skills are kept."""
+    cli = get_repo_root() / "bin" / "build-forge.js"
+    res = subprocess.run(["node", str(cli), "install"], cwd=str(workdir), capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"build-forge install failed in {workdir}:\n{res.stdout}{res.stderr}")
 
 
 def hash_file(file_path: Path) -> str:
@@ -89,8 +99,13 @@ def init_git_repo(workdir: Path, bare_remote: bool = False) -> dict:
     return metadata
 
 
+def baseline_path(workdir: Path) -> Path:
+    """Return the baseline file of a work folder. It is next to the folder and not inside it."""
+    return workdir.parent / f"{workdir.name}-baseline.json"
+
+
 def save_baseline(workdir: Path, tracked_files: list[str], extra_meta: dict = None) -> None:
-    """Save baseline hashes of tracked files and metadata to .eval_baseline.json."""
+    """Save baseline hashes of tracked files and metadata next to workdir."""
     data = {
         "files": {},
         "metadata": extra_meta or {},
@@ -99,5 +114,4 @@ def save_baseline(workdir: Path, tracked_files: list[str], extra_meta: dict = No
         fpath = workdir / rel_path
         if fpath.is_file():
             data["files"][rel_path] = hash_file(fpath)
-    baseline_file = workdir / ".eval_baseline.json"
-    baseline_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    baseline_path(workdir).write_text(json.dumps(data, indent=2), encoding="utf-8")
