@@ -20,6 +20,8 @@ Route extension development through the installed pipeline skills in `.agents/sk
    python3 scripts/dev.py recipe list
    ```
    Identify the matching recipe:
+   - `add-skill`: new pipeline skill in `skills/`.
+   - `add-script`: new script in an existing skill.
    - `add-check-type`: new machine check in `run_rule_checks.py`.
    - `add-analyzer`: new static analyzer in `project-blueprints`.
    - `add-rule-pack`: new preset rule collection in bootstrap.
