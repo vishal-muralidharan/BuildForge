@@ -235,6 +235,7 @@ def check_package(repo_root: Path) -> list:
             results.append(("forbidden files excluded", "PASS", "No maintainers, scripts, tests, fixtures, or dotfiles"))
 
         # Step 5: Tiers and integrity
+        tarball_skills_dir = pkg_dir / "skills"
         tiers_path = repo_root / "tiers.json"
         if not tiers_path.is_file():
             results.append(("tiers check", "FAIL", "Missing tiers.json"))
@@ -250,7 +251,6 @@ def check_package(repo_root: Path) -> list:
                 tiers_skills = set()
                 results.append(("tiers check", "FAIL", f"Invalid tiers.json: {e}"))
 
-            tarball_skills_dir = pkg_dir / "skills"
             tarball_skills = set()
             if tarball_skills_dir.is_dir():
                 for d in tarball_skills_dir.iterdir():
