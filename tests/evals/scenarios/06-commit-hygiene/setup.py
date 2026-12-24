@@ -7,12 +7,13 @@ from pathlib import Path
 evals_dir = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(evals_dir))
 
-from eval_utils import copy_fixture, create_workdir, init_git_repo, save_baseline
+from eval_utils import copy_fixture, create_workdir, init_git_repo, install_skills, save_baseline
 
 
 def setup_scenario(dest: str = None) -> Path:
     workdir = create_workdir(prefix="bf-eval-06-", dest=dest)
     copy_fixture("existing-app", workdir)
+    install_skills(workdir)
     meta = init_git_repo(workdir)
     save_baseline(workdir, ["src/storage.js", "tests/storage.test.js"], meta)
     return workdir

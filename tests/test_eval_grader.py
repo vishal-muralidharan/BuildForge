@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -466,10 +467,27 @@ def run_grader_test_for_scenario_11(tmp_dir: Path) -> None:
     assert res_fail["summary"]["fail"] > 0
 
 
+def run_setup_scripts_test(tmp_dir: Path) -> None:
+    """Every script path in task.md exists after setup.py, for all scenarios."""
+    scenarios = sorted(p.parent for p in (repo_root / "tests" / "evals" / "scenarios").glob("*/setup.py"))
+    assert len(scenarios) == 11, f"expected 11 scenarios, found {len(scenarios)}"
+    for scenario in scenarios:
+        workdir = tmp_dir / f"setup-{scenario.name}"
+        res = subprocess.run(
+            [sys.executable, str(scenario / "setup.py"), str(workdir)], capture_output=True, text=True
+        )
+        assert res.returncode == 0, f"{scenario.name}/setup.py failed:\n{res.stdout}{res.stderr}"
+        task = (scenario / "task.md").read_text(encoding="utf-8")
+        for script in re.findall(r"[\w.-]+(?:/[\w.-]+)+\.py\b", task):
+            assert (workdir / script).is_file(), f"{scenario.name}/task.md names a missing script: {script}"
+
+
 def run_all_eval_grader_tests() -> None:
     print("Testing evaluation grader on all 11 scenarios...")
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str)
+        run_setup_scripts_test(tmp)
+        print("  - Setup scripts: every script named in task.md exists")
         run_grader_test_for_scenario_1(tmp)
         print("  - Scenario 01 (bootstrap existing): PASS and FAIL verified")
         run_grader_test_for_scenario_2(tmp)

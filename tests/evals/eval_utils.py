@@ -42,6 +42,14 @@ def copy_fixture(fixture_name: str, dest_dir: Path) -> None:
             shutil.copy2(item, dest_item)
 
 
+def install_skills(workdir: Path) -> None:
+    """Install the current package into workdir, as a user project has it. Existing skills are kept."""
+    cli = get_repo_root() / "bin" / "build-forge.js"
+    res = subprocess.run(["node", str(cli), "install"], cwd=str(workdir), capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"build-forge install failed in {workdir}:\n{res.stdout}{res.stderr}")
+
+
 def hash_file(file_path: Path) -> str:
     """Compute sha256 hash of a file with normalized newlines."""
     if not file_path.is_file():

@@ -40,6 +40,9 @@ Run the scenario setup script:
 python3 tests/evals/scenarios/01-bootstrap-existing/setup.py
 ```
 
+The script copies the fixture, installs the current Build Forge skills into `.agents/skills/` with `node bin/build-forge.js install`, and commits the result as the first commit.
+It needs Node.js on the PATH.
+
 The script prints the path of the created working directory. You can also pass a custom directory:
 
 ```bash
