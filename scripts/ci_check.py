@@ -1095,6 +1095,14 @@ def run_unit_test_file(repo_root, errors, filename, label):
             errors.append(f"{label} failed:\n{res.stderr or res.stdout}".strip())
 
 
+def check_test_files_registered(repo_root, errors):
+    """Fail when a tests/test_*.py file is not named in this script, because then it never runs."""
+    source = Path(__file__).read_text(encoding="utf-8")
+    for path in sorted(Path(repo_root, "tests").glob("test_*.py")):
+        if path.name not in source:
+            errors.append(f"Test registration failure: tests/{path.name} never runs. Add it to TEST_CHECKS in scripts/ci_check.py.")
+
+
 def unit_test(filename, label):
     """Return a check that runs 1 test file with run_unit_test_file."""
     def check(repo_root, errors):
@@ -1124,6 +1132,7 @@ STRUCTURE_CHECKS = {
     "allowlist": check_allowlist,
     "integrity": check_integrity_manifest,
     "docs-truth": run_docs_truth_check,
+    "test-files": check_test_files_registered,
 }
 
 # Tests that start their own processes and write only to temp folders. They run in parallel,
@@ -1164,6 +1173,15 @@ TEST_CHECKS = {
     "project-readme": unit_test("test_project_readme.py", "Project readme tests"),
     "skill-registry": unit_test("test_skill_registry.py", "Skill registry tests"),
     "ci-selection": unit_test("test_ci_check_selection.py", "CI check selection tests"),
+    "branchflow": unit_test("test_branchflow.py", "Branchflow tests"),
+    "check-package": unit_test("test_check_package.py", "Package check tests"),
+    "doctor-verify": unit_test("test_doctor_and_verify_agree_b5.py", "Doctor and verify agreement tests"),
+    "dogfood-tests": unit_test("test_dogfood.py", "Dogfood tests"),
+    "installed-skills": unit_test("test_installed_skills_b2.py", "Installed skills tests"),
+    "merge-trail": unit_test("test_merge_trail_policy.py", "Merge trail policy tests"),
+    "migrate-profile": unit_test("test_migrate_profile_formatting_b7.py", "Profile migration formatting tests"),
+    "prune-obsolete": unit_test("test_prune_obsolete_b4.py", "Obsolete file pruning tests"),
+    "saved-patch": unit_test("test_saved_patch_b6.py", "Saved patch tests"),
     "package": run_package_clean_room_check,
 }
 

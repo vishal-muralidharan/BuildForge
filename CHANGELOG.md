@@ -5,6 +5,7 @@ All notable changes to Build Forge will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- CI runs every file in `tests/`. 9 files, including the only one for `branchflow.py`, never ran before. `scripts/ci_check.py` fails when a `tests/test_*.py` file is not registered.
 - `scripts/ci_check.py` runs its tests in parallel and prints the result and time of each check. `--only <check,...>` runs only the named checks, `--structure` (the same as `--fast`) runs the checks without the tests, and `--jobs <n>` sets how many tests run at the same time. Unknown flags and check names are now an error. New test `tests/test_ci_check_selection.py`.
 - `tests/test_pycache_tolerance.py` and `tests/test_maintainer_tooling.py` run only the checks they need. Before, both ran the full CI suite again in a copy of the repo, which took most of the CI time.
 

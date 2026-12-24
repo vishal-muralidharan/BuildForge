@@ -995,7 +995,7 @@
     "depends_on": [
       "PERF-002"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-002",
