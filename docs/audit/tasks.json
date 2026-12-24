@@ -3268,7 +3268,7 @@
       "`python3 scripts/dev.py check` exits 0."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-013",

@@ -182,18 +182,18 @@ def run_legacy_import_tests(repo_root: str = None) -> None:
         assert "enforced_by: manual" in prof_text
 
         # Verify note accept
-        if note_ids:
-            res_apply_note = subprocess.run(
-                [
-                    sys.executable, script_path, "apply",
-                    "--accept", note_ids[0],
-                    "--root", str(tmp)
-                ],
-                capture_output=True, text=True
-            )
-            assert res_apply_note.returncode == 0
-            notes_dir = tmp / ".agents" / "notes"
-            assert notes_dir.is_dir(), "expected .agents/notes directory"
+        assert note_ids, "legacy_import.py classified no statement as a note"
+        res_apply_note = subprocess.run(
+            [
+                sys.executable, script_path, "apply",
+                "--accept", note_ids[0],
+                "--root", str(tmp)
+            ],
+            capture_output=True, text=True
+        )
+        assert res_apply_note.returncode == 0
+        notes_dir = tmp / ".agents" / "notes"
+        assert notes_dir.is_dir(), "expected .agents/notes directory"
 
         # Step E: Blueprints matching for derivable statements
         # Create blueprints holding matching facts
@@ -220,27 +220,27 @@ def run_legacy_import_tests(repo_root: str = None) -> None:
             [sys.executable, script_path, "status", "--root", str(tmp)],
             capture_output=True, text=True
         )
-        if res_stat_check.returncode != 0:
-            # Drop any remaining rule candidates that were not accepted
-            ledger2_text = (tmp / ".agents" / "legacy-parity.md").read_text(encoding="utf-8")
-            rem_lines = [line.strip() for line in ledger2_text.splitlines() if line.strip().startswith("| L")]
-            rem_pending = []
-            for l in rem_lines:
-                parts = [p.strip() for p in l.split("|")[1:-1]]
-                sid, _, sclass, _, status = parts[:5]
-                if status == "pending" and sclass in ("rule-candidate", "derivable-data", "derivable-tokens"):
-                    rem_pending.append(sid)
-            if rem_pending:
-                res_apply_rem = subprocess.run(
-                    [
-                        sys.executable, script_path, "apply",
-                        "--drop", ",".join(rem_pending),
-                        "--reason", "Resolved during bootstrap",
-                        "--root", str(tmp)
-                    ],
-                    capture_output=True, text=True
-                )
-                assert res_apply_rem.returncode == 0
+        assert res_stat_check.returncode == 1, f"status must exit 1 while rows are pending:\n{res_stat_check.stdout}"
+        # Drop any remaining rule candidates that were not accepted
+        ledger2_text = (tmp / ".agents" / "legacy-parity.md").read_text(encoding="utf-8")
+        rem_lines = [line.strip() for line in ledger2_text.splitlines() if line.strip().startswith("| L")]
+        rem_pending = []
+        for l in rem_lines:
+            parts = [p.strip() for p in l.split("|")[1:-1]]
+            sid, _, sclass, _, status = parts[:5]
+            if status == "pending" and sclass in ("rule-candidate", "derivable-data", "derivable-tokens"):
+                rem_pending.append(sid)
+        assert rem_pending, "the ledger has no pending rows although status exits 1"
+        res_apply_rem = subprocess.run(
+            [
+                sys.executable, script_path, "apply",
+                "--drop", ",".join(rem_pending),
+                "--reason", "Resolved during bootstrap",
+                "--root", str(tmp)
+            ],
+            capture_output=True, text=True
+        )
+        assert res_apply_rem.returncode == 0
 
         # Step F: Status must now exit 0
         res_stat_final = subprocess.run(
