@@ -13,6 +13,7 @@ Usage:
   python3 scripts/dev.py release-plan
 """
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -301,13 +302,22 @@ def cmd_check(args, repo_root: Path) -> None:
         sys.exit(1)
 
 
-def is_packaged_path(rel_path: str) -> bool:
+def is_packaged_path(rel_path: str, files: list = None) -> bool:
+    """Tell if npm publishes this path. files is the list in package.json, read from the repo by default."""
+    if files is None:
+        files = json.loads((get_repo_root() / "package.json").read_text(encoding="utf-8")).get("files", [])
     norm = rel_path.replace("\\", "/")
-    if norm.startswith("skills/") or norm.startswith("bin/"):
+    if norm in ("package.json", "README.md", "LICENSE"):
         return True
-    if norm in ("README.md", "package.json", "LICENSE"):
-        return True
-    return False
+
+    def matches(pattern: str) -> bool:
+        # A pattern names a file, or a folder with everything in it. "**/" also matches no folder.
+        parts = norm.split("/")
+        parents = ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
+        return any(fnmatch.fnmatchcase(p, v) for p in parents for v in (pattern, pattern.replace("**/", "")))
+
+    included = any(matches(f) for f in files if not f.startswith("!"))
+    return included and not any(matches(f[1:]) for f in files if f.startswith("!"))
 
 
 def cmd_impact(args, repo_root: Path) -> None:

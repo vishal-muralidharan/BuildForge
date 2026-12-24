@@ -30,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEV_PY = REPO_ROOT / "scripts" / "dev.py"
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from dev import suggest_version
+from dev import is_packaged_path, suggest_version
 
 
 class TestMaintainerTooling(unittest.TestCase):
@@ -57,6 +57,11 @@ class TestMaintainerTooling(unittest.TestCase):
                 p.startswith("scripts/"),
                 f"npm pack includes forbidden scripts/ file: {p}"
             )
+
+        tracked = subprocess.run(["git", "ls-files"], cwd=str(REPO_ROOT), capture_output=True, text=True, check=True).stdout.splitlines()
+        wrong = [t for t in tracked if is_packaged_path(t) != (t in paths)]
+        self.assertEqual(wrong, [], "is_packaged_path disagrees with npm pack")
+        self.assertFalse(is_packaged_path("skills/repo-search/scripts/__pycache__/x.cpython-311.pyc"))
 
     def test_fixture_check_clean_and_violating(self):
         # 1. Clean fixture check passes
