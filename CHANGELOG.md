@@ -11,6 +11,12 @@ All notable changes to Build Forge will be documented in this file.
 
 ### Fixed
 - `project-blueprints`: the config analyzer sorts env vars by name and then by evidence. Before, it sorted by name only, so 2 lines with the same name came out in Python hash order, and `config.md` changed order on each `extract` run unless `PYTHONHASHSEED` was pinned. New test in `tests/test_project_blueprints.py` runs `extract` under 2 hash seeds and compares `config.md`.
+- `tests/test_branchflow.py` finds `git push`, `git clean`, `git reset --hard` and `git checkout -- .` in `branchflow.py` when the arguments are written as a list. Before, it searched for plain text that never matched.
+- `scripts/check_commits.py` limits a commit subject to 72 characters, and rejects `wip` and `tmp` only as whole words.
+- `scripts/check_docs_truth.py` reads the command list from the CLI help, checks every Markdown file in the repo root, and finds wrong skill counts such as "12 agent skills".
+- `scripts/dev.py release-plan` suggests the version in `package.json` when it is not released yet. `scripts/dev.py repo-settings` warns and exits with 1 when `main` is not protected.
+- The eval scenarios install the current skills into the work folder, so the scripts that the tasks name exist.
+- `README.md` states the right skill count and stages, and no longer claims support for agents that are not verified.
 
 ## [0.3.0] - 2026-11-14
 
