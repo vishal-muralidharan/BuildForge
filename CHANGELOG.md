@@ -4,6 +4,10 @@ All notable changes to Build Forge will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `scripts/ci_check.py` runs its tests in parallel and prints the result and time of each check. `--only <check,...>` runs only the named checks, `--structure` (the same as `--fast`) runs the checks without the tests, and `--jobs <n>` sets how many tests run at the same time. Unknown flags and check names are now an error. New test `tests/test_ci_check_selection.py`.
+- `tests/test_pycache_tolerance.py` and `tests/test_maintainer_tooling.py` run only the checks they need. Before, both ran the full CI suite again in a copy of the repo, which took most of the CI time.
+
 ### Fixed
 - `project-blueprints`: the config analyzer sorts env vars by name and then by evidence. Before, it sorted by name only, so 2 lines with the same name came out in Python hash order, and `config.md` changed order on each `extract` run unless `PYTHONHASHSEED` was pinned. New test in `tests/test_project_blueprints.py` runs `extract` under 2 hash seeds and compares `config.md`.
 

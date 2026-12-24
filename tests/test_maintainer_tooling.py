@@ -246,7 +246,7 @@ class TestMaintainerTooling(unittest.TestCase):
             # 5. Check fails while placeholders and TODO remain
             ci_script = repo_copy / "scripts" / "ci_check.py"
             res_chk_fail = subprocess.run(
-                [sys.executable, str(ci_script)],
+                [sys.executable, str(ci_script), "--only", "skills,triggers"],
                 cwd=str(repo_copy),
                 capture_output=True,
                 text=True
