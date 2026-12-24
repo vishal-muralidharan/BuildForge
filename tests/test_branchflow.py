@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Comprehensive test suite for branchflow.py branch workflow tool."""
+import ast
 import copy
 import json
 import os
@@ -19,6 +20,30 @@ def run_git(cmd, cwd):
     """Run git command in directory."""
     res = subprocess.run(["git"] + cmd, cwd=str(cwd), capture_output=True, text=True, check=False)
     return res
+
+
+def forbidden_git_calls(source):
+    """Return the push, clean, hard reset and checkout-all calls whose arguments are written as a list."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or not node.args or not isinstance(node.args[0], ast.List):
+            continue
+        name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+        if name not in ("run_git", "run", "Popen", "call", "check_call", "check_output"):
+            continue
+        args = [a.value for a in node.args[0].elts if isinstance(a, ast.Constant)]
+        if name != "run_git":
+            if args[:1] != ["git"]:
+                continue
+            args = args[1:]
+        if (
+            "push" in args[:1]
+            or "clean" in args[:1]
+            or ("reset" in args[:1] and "--hard" in args)
+            or ("checkout" in args[:1] and args[-2:] == ["--", "."])
+        ):
+            found.append(f"line {node.lineno}: git {' '.join(args)}")
+    return found
 
 
 def run_bf(args, cwd):
@@ -444,6 +469,21 @@ class TestBranchflow(unittest.TestCase):
                     violations.append(f"Line {line_no}: {desc} -> {line.strip()}")
 
         self.assertEqual(violations, [], f"Forbidden commands found in branchflow.py:\n" + "\n".join(violations))
+        self.assertEqual(forbidden_git_calls(content), [], "Forbidden git calls found in branchflow.py")
+
+    def test_18_forbidden_calls_are_found_in_lists(self):
+        """The lint sees git arguments that are written as a list."""
+        source = BRANCHFLOW_PY.read_text(encoding="utf-8")
+        for call in (
+            'run_git(["push"], root)',
+            'run_git(["push", "origin", branch], root)',
+            'run_git(["reset", "--hard", "HEAD~1"], root)',
+            'run_git(["clean", "-fd"], root)',
+            'run_git(["checkout", "--", "."], root)',
+            'subprocess.run(["git", "push"], cwd=root)',
+        ):
+            self.assertEqual(len(forbidden_git_calls(f"{source}\n\n{call}\n")), 1, call)
+        self.assertEqual(forbidden_git_calls('run_git(["checkout", branch], root)\nrun_git(["reset", "file"], root)'), [])
 
 
 if __name__ == "__main__":
