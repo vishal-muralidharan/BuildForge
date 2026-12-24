@@ -584,6 +584,28 @@ def cmd_fixture(args, repo_root: Path) -> None:
             print(f"All {checked_folders} fixture folders passed verification checks.")
 
 
+def parse_version(text: str):
+    """Return (major, minor, patch) for 'v1.2.3' or '1.2.3', or None."""
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", text or "")
+    return tuple(int(p) for p in m.groups()) if m else None
+
+
+def suggest_version(last_tag: str, package_version: str, bump: str) -> str:
+    """Add the bump to the last released version.
+
+    When package.json is already at or above the result, that version is not released yet, so return it.
+    """
+    package = parse_version(package_version) or (0, 1, 0)
+    major, minor, patch = parse_version(last_tag) or package
+    if bump == "major":
+        bumped = (major + 1, 0, 0)
+    elif bump == "minor":
+        bumped = (major, minor + 1, 0)
+    else:
+        bumped = (major, minor, patch + 1)
+    return ".".join(str(p) for p in max(bumped, package))
+
+
 def cmd_release_plan(args, repo_root: Path) -> None:
     print("Release Plan (read only)\n" + "=" * 50)
 
@@ -691,13 +713,7 @@ def cmd_release_plan(args, repo_root: Path) -> None:
         except Exception:
             pass
 
-    vparts = [int(p) for p in cur_ver.split(".")] if re.match(r"^\d+\.\d+\.\d+$", cur_ver) else [0, 1, 0]
-    if bump == "major":
-        next_ver = f"{vparts[0] + 1}.0.0"
-    elif bump == "minor":
-        next_ver = f"{vparts[0]}.{vparts[1] + 1}.0"
-    else:
-        next_ver = f"{vparts[0]}.{vparts[1]}.{vparts[2] + 1}"
+    next_ver = suggest_version(last_tag, cur_ver, bump)
 
     target_ver = getattr(args, "target_version", None)
     if target_ver:

@@ -28,6 +28,9 @@ except ImportError:
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEV_PY = REPO_ROOT / "scripts" / "dev.py"
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+from dev import suggest_version
 
 
 class TestMaintainerTooling(unittest.TestCase):
@@ -304,6 +307,18 @@ class TestMaintainerTooling(unittest.TestCase):
         self.assertIn("[PACKAGED]", res.stdout)
         self.assertIn("[UNPACKAGED]", res.stdout)
         self.assertIn("Folder: skills/project-blueprints/", res.stdout)
+
+    def test_suggest_version(self):
+        """The bump starts from the last tag, and an unreleased package version wins."""
+        for last_tag, package, bump, expected in (
+            ("v0.2.0", "0.3.0", "minor", "0.3.0"),
+            ("v0.3.0", "0.3.0", "minor", "0.4.0"),
+            ("v0.3.0", "0.3.0", "patch", "0.3.1"),
+            ("v0.3.0", "0.3.0", "major", "1.0.0"),
+            ("v0.9.0", "0.10.0", "patch", "0.10.0"),
+            ("None", "0.1.0", "minor", "0.2.0"),
+        ):
+            self.assertEqual(suggest_version(last_tag, package, bump), expected, (last_tag, package, bump))
 
     def test_release_plan_with_fake_tags(self):
         with tempfile.TemporaryDirectory() as tmp_str:
