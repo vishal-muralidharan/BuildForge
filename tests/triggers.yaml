@@ -37,7 +37,7 @@ extend-pipeline:
 feature-delivery:
   positive:
     - "run feature delivery pipeline"
-    - "conduct 7-stage build pipeline"
+    - "conduct build pipeline stages 0 to 8"
     - "deliver this feature through all gates"
     - "execute task through pipeline stages"
     - "ship code using gated delivery"
