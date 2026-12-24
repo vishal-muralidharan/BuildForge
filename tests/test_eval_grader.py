@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Integration tests for the evaluation grader across all 10 scenarios.
+"""Integration tests for the evaluation grader across all 11 scenarios.
 
 Tests that scripts/grade.py correctly scores:
 1. A hand-made passing state (expect 0 failures).
@@ -482,8 +482,19 @@ def run_setup_scripts_test(tmp_dir: Path) -> None:
             assert (workdir / script).is_file(), f"{scenario.name}/task.md names a missing script: {script}"
 
 
+def run_readme_list_test() -> None:
+    """The eval README names every fixture and scenario folder."""
+    evals = repo_root / "tests" / "evals"
+    readme = (evals / "README.md").read_text(encoding="utf-8")
+    for kind in ("fixtures", "scenarios"):
+        for folder in sorted(p for p in (evals / kind).iterdir() if p.is_dir() and p.name != "__pycache__"):
+            assert re.search(rf"^\d+\. `{re.escape(folder.name)}`:", readme, re.M), f"tests/evals/README.md does not list {kind}/{folder.name}"
+
+
 def run_all_eval_grader_tests() -> None:
     print("Testing evaluation grader on all 11 scenarios...")
+    run_readme_list_test()
+    print("  - README: every fixture and scenario is listed")
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str)
         run_setup_scripts_test(tmp)
