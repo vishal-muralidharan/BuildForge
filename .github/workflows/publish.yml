@@ -10,6 +10,7 @@ jobs:
     name: Publish to npm
     runs-on: ubuntu-latest
     environment: release
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write

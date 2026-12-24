@@ -59,6 +59,7 @@ jobs:
     needs: [test]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check test results
         run: |
