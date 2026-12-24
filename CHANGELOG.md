@@ -210,6 +210,15 @@ All notable changes to Build Forge will be documented in this file.
 - The profile template starts at `schema_version: 2` with a `blueprints` block, so new projects need no migration. Branch workflows default to `merge_method: merge` in the template, in `branchflow.py` and in the docs, which keeps every commit in the history. New test `tests/test_template_defaults.py`.
 - `build-forge link` explains when `--agents auto` finds no agents, fails on unknown agent ids instead of doing nothing, and reports when every selected agent is already linked. New test `tests/test_link_message.py`.
 - `scripts/dev.py check` no longer lists a `trigger_check` step for a script that does not exist (it always showed SKIP). README names the GitHub issues page for bug reports.
+- Fixed root `.gitignore` pattern anchoring (`/.agents/`, `/.claude/`, `/.gemini/`) so that test fixtures containing nested `.agents/` folders remain tracked in Git and present in clean CI checkouts.
+- Fixed relative path formatting in `render.py`, `check_sync.py`, and `refs.py` to output POSIX slashes (`Path.as_posix()`) across Linux, macOS, and Windows, avoiding path separator mismatches in terminal summaries and test assertions.
+- Added cross-platform testing guidelines and path normalization conventions into native skills (`targeted-module-testing`, `project-bootstrap`, `rules-to-tests`, `feature-delivery`).
+- Fixed cross-platform wildcard handling on Windows CI runners in `tests/evals/fixtures/existing-app/package.json` by replacing `"node --test tests/*.test.js"` with `"node --test"` to rely on Node's native recursive test discovery without depending on shell wildcard expansion.
+- Resolved cross-platform CI failures on Windows by invoking `npm` with `shell=(sys.platform == "win32")` in `scripts/ci_check.py` and `scripts/grade.py`.
+- Fixed bare git remote HEAD resolution on Linux and macOS CI runners in evaluation scenario 7 by explicitly initializing bare remotes with `-b main` and pointing symbolic-ref to `refs/heads/main`.
+- Added repository `.gitignore` ignoring local agent skills (`.agents/`), caches, and build artifacts.
+- Documented cross-platform CI failure causes and prevention rules in `MAINTAINING.md`.
+- Removed third-party skill folders that were included in the package without authorisation.
 
 ### Changed
 - Updated `sync-skills-and-docs` guidance and documentation to use `render.py --update` instead of `--force`.
@@ -223,17 +232,6 @@ All notable changes to Build Forge will be documented in this file.
 - Updated skill wording to vendor-neutral language.
 - Replaced placeholder script paths with explicit project-relative paths.
 - Standardized Python execution on `python3` across all skills.
-
-### Fixed
-- Fixed root `.gitignore` pattern anchoring (`/.agents/`, `/.claude/`, `/.gemini/`) so that test fixtures containing nested `.agents/` folders remain tracked in Git and present in clean CI checkouts.
-- Fixed relative path formatting in `render.py`, `check_sync.py`, and `refs.py` to output POSIX slashes (`Path.as_posix()`) across Linux, macOS, and Windows, avoiding path separator mismatches in terminal summaries and test assertions.
-- Added cross-platform testing guidelines and path normalization conventions into native skills (`targeted-module-testing`, `project-bootstrap`, `rules-to-tests`, `feature-delivery`).
-- Fixed cross-platform wildcard handling on Windows CI runners in `tests/evals/fixtures/existing-app/package.json` by replacing `"node --test tests/*.test.js"` with `"node --test"` to rely on Node's native recursive test discovery without depending on shell wildcard expansion.
-- Resolved cross-platform CI failures on Windows by invoking `npm` with `shell=(sys.platform == "win32")` in `scripts/ci_check.py` and `scripts/grade.py`.
-- Fixed bare git remote HEAD resolution on Linux and macOS CI runners in evaluation scenario 7 by explicitly initializing bare remotes with `-b main` and pointing symbolic-ref to `refs/heads/main`.
-- Added repository `.gitignore` ignoring local agent skills (`.agents/`), caches, and build artifacts.
-- Documented cross-platform CI failure causes and prevention rules in `MAINTAINING.md`.
-- Removed third-party skill folders that were included in the package without authorisation.
 
 ## [0.1.0] - 2026-11-02
 
