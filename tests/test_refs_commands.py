@@ -37,7 +37,7 @@ class RefsCase(unittest.TestCase):
         return subprocess.run(cmd, cwd=self.source, capture_output=True, text=True, check=True).stdout.strip()
 
     def commit(self, name, text):
-        (self.skill / name).write_text(text, encoding="utf-8", newline="\n")
+        (self.skill / name).write_bytes(text.encode("utf-8"))
         self.git("add", "-A")
         self.git("commit", "-q", "-m", f"add {name}")
         return self.git("rev-parse", "HEAD")
