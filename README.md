@@ -49,7 +49,7 @@ python3 .agents/skills/project-bootstrap/scripts/render.py --profile .agents/pro
 
 ## Compatibility
 
-- **Runtime:** Node.js >= 18, Python 3, PyYAML (`pip install pyyaml`), and git.
+- **Runtime:** Node.js >= 18, Python >= 3.9, PyYAML (`pip install pyyaml`), and git.
 - **Agent platforms:** Works with Claude Code, OpenAI Codex, Gemini CLI, GitHub Copilot, Cursor, and Windsurf. See [COMPATIBILITY.md](COMPATIBILITY.md).
 - **Agent capabilities:** File read, file edit, and shell command execution.
 
