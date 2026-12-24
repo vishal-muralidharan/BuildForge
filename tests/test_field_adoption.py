@@ -11,7 +11,11 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_SRC = REPO_ROOT / "tests" / "fixtures" / "field-adoption"
+sys.path.insert(0, str(REPO_ROOT / "tests" / "evals"))
+
+from eval_utils import install_skills
+
+FIXTURE_SRC = REPO_ROOT / "tests" / "evals" / "fixtures" / "field-adoption"
 VALIDATE_SCRIPT = REPO_ROOT / "skills" / "project-bootstrap" / "scripts" / "validate_profile.py"
 LEGACY_SCRIPT = REPO_ROOT / "skills" / "project-bootstrap" / "scripts" / "legacy_import.py"
 REFS_SCRIPT = REPO_ROOT / "skills" / "extend-pipeline" / "scripts" / "refs.py"
@@ -60,6 +64,7 @@ class TestFieldAdoption(unittest.TestCase):
         self.root = Path(self.td.name)
         # Copy fixture into temporary test workspace
         shutil.copytree(FIXTURE_SRC, self.root, dirs_exist_ok=True)
+        install_skills(self.root)
 
     def tearDown(self):
         self.td.cleanup()
