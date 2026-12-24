@@ -41,7 +41,7 @@ Follow these steps to publish a new release:
 6. Run `npm pack --dry-run` and inspect the packaged file list (assert `maintainers/` and `scripts/` are excluded).
 7. Commit the version bump, integrity manifest, and doc updates on a task branch. Open a pull request and merge it with a merge commit (`gh pr merge <number> --merge`). A release tag always points at a merge commit on `main`. Never squash or rebase merge.
 8. Switch to `main`, run `git pull --ff-only`, and create and push a git tag `v<version>` (for example, `git tag v0.2.0 && git push origin v0.2.0`).
-9. In GitHub Actions, approve the deployment to the "release" environment so `publish.yml` executes.
+9. Publish by hand from the tagged commit: create a granular npm access token for this release, run `npm publish --access public` from the repo root, and delete the token. The tag also starts `publish.yml`. That run fails at its last step, because the repository stores no npm token. See "Publishing roadmap" below.
 
 ## Merge policy
 
@@ -117,13 +117,11 @@ Complete this checklist when configuring the repository and npm publishing:
 3. Perform the first package publish by hand from the repo root (`npm publish --access public`).
 4. Configure branch protection on `main` in GitHub:
    - Require pull requests before merging.
-   - Require code owner reviews.
    - Require the status check "CI" to pass before merging.
    - Do not allow force pushes.
 5. Add a tag protection ruleset in GitHub for tags matching `v*`.
 6. Create a GitHub environment named `release` with required reviewers enabled.
-7. Generate an npm access token (`NPM_TOKEN`) as a granular token scoped only to `@v1006/build-forge` with an expiration date. Add it to GitHub repository secrets.
-8. Turn on 2FA on the GitHub account.
+7. Turn on 2FA on the GitHub account.
 
 ## Versioning
 
@@ -206,7 +204,7 @@ To keep the test matrix (Ubuntu, macOS, Windows; Node 18, 22) green across all C
 
 Deprecation policy: While the version is below 1.0.0, a feature is deprecated in one release and may be removed in the next minor release. The release that deprecates it prints a warning where the feature is used, and records the deprecation in [CHANGELOG.md](CHANGELOG.md) and [UPGRADING.md](UPGRADING.md). From 1.0.0, a deprecated feature stays for at least one minor release and is removed only in a major release.
 
-Publishing roadmap: Move the publish workflow to npm trusted publishing, which needs no stored token. Check the current npm documentation first. Until then, releases are published by hand with a granular npm access token that is created for the release and deleted afterwards.
+Publishing roadmap: Move the publish workflow to npm trusted publishing, which needs no stored token. Check the current npm documentation first. This is planned as task CI-006 in [docs/audit/AUDIT_TASKS.md](docs/audit/AUDIT_TASKS.md). Until it is done, step 9 of the release steps is the only way to publish.
 
 Note on package provenance: npm provenance generation only works from a public repository. If the repository is ever made private, `--provenance` must be removed from `publish.yml`.
 
