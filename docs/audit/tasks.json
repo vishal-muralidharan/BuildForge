@@ -2267,7 +2267,7 @@
     "depends_on": [
       "TEST-001"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "TEST-006",

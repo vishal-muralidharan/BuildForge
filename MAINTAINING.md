@@ -22,6 +22,7 @@ Maintainer tasks use `scripts/dev.py`:
 - Scaffold a new skill: `python3 scripts/dev.py new-skill <name> --tier core|new-app|module [--scripts] [--refs]`
   `new-skill` also registers the skill in `scripts/dogfood.py` (`DOGFOOD_SET` for core, `DOGFOOD_EXCLUDED` otherwise) and in `ALLOWED_SKILLS` in `scripts/ci_check.py`, so CI does not fail on a missing entry. For a core skill, run `python3 scripts/dev.py dogfood sync` afterward.
 - Run checks: `python3 scripts/dev.py check [--fast]`
+- Coverage: the `coverage` job in CI prints line coverage per file for Python and for `bin/build-forge.js`. It fails under 70% for Python (`fail_under` in `.coveragerc`) and under 80% for the CLI (`--lines` in `ci.yml`).
 - Search impact: `python3 scripts/dev.py impact <token>`
 - Manage recipes: `python3 scripts/dev.py recipe list | show <name> | verify <name> --arg key=value`
 - Manage fixtures: `python3 scripts/dev.py fixture new <name> | check`

@@ -57,9 +57,52 @@ jobs:
       - name: Check npm package contents
         run: npm pack --dry-run
 
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the update tests read the 0.1.0 skills from history
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Install dependencies
+        run: pip install --require-hashes -r scripts/requirements-ci.txt -r scripts/requirements-coverage.txt
+
+      - name: Run the tests with coverage
+        run: |
+          echo "COVERAGE_DIR=$RUNNER_TEMP/coverage" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/coverage"
+          COVERAGE_DIR="$RUNNER_TEMP/coverage" NODE_V8_COVERAGE="$RUNNER_TEMP/coverage/node" \
+            python -m coverage run scripts/ci_check.py
+
+      # The floor for Python is fail_under in .coveragerc.
+      - name: Report Python coverage
+        run: |
+          python -m coverage combine -q
+          python -m coverage report
+
+      # The first measured value was 83.8%. c8 is not in package.json, so it stays out of the package.
+      - name: Report CLI coverage
+        if: always()
+        run: >
+          npx --yes c8@12.0.0 report --temp-directory "$COVERAGE_DIR/node" --reports-dir "$COVERAGE_DIR/report"
+          --include bin/build-forge.js --reporter text --check-coverage --lines 80
+
   CI:
     name: CI
-    needs: [test]
+    needs: [test, coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -70,7 +113,11 @@ jobs:
             echo "Test matrix failed with status: ${{ needs.test.result }}"
             exit 1
           fi
-          echo "All test matrix legs succeeded."
+          if [ "${{ needs.coverage.result }}" != "success" ]; then
+            echo "Coverage failed with status: ${{ needs.coverage.result }}"
+            exit 1
+          fi
+          echo "All test matrix legs and the coverage job succeeded."
 
   commit-lint:
     name: commit-lint
