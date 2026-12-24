@@ -26,7 +26,8 @@ jobs:
         python: ["3.11"]
         include:
           # The oldest supported and the newest stable Python. README.md names the oldest.
-          - os: ubuntu-latest
+          # Ubuntu 24.04, because setup-python has no Python 3.9 for 26.04.
+          - os: ubuntu-24.04
             node: 22
             python: "3.9"
           - os: ubuntu-latest
