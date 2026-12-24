@@ -21,14 +21,20 @@ Verifies:
 11. Multi-agent link and unlink tests in temporary folders.
 12. Allowlist guard: skills/, integrity.json, and npm pack must not contain folders outside ALLOWED_SKILLS.
 13. Integrity manifest: every file in skills/ must match its recorded hash in integrity.json.
+
+Structure checks run first. The tests then run in parallel. Use --only, --structure and --jobs to change that.
 """
+import argparse
 import os
 import re
 import sys
 import shutil
 import tempfile
+import time
+import traceback
 import py_compile
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -1089,139 +1095,136 @@ def run_unit_test_file(repo_root, errors, filename, label):
             errors.append(f"{label} failed:\n{res.stderr or res.stdout}".strip())
 
 
-def main():
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    skills_dir = os.path.join(repo_root, "skills")
-    fast_mode = "--fast" in sys.argv
+def unit_test(filename, label):
+    """Return a check that runs 1 test file with run_unit_test_file."""
+    def check(repo_root, errors):
+        run_unit_test_file(repo_root, errors, filename, label)
+    return check
 
+
+def on_skills_dir(func):
+    """Return a check that gives func the skills folder in place of the repo root."""
+    def check(repo_root, errors):
+        func(os.path.join(repo_root, "skills"), errors)
+    return check
+
+
+# Fast checks that read the repo. They run 1 at a time, before the tests.
+STRUCTURE_CHECKS = {
+    "dogfood": check_dogfood,
+    "skills": on_skills_dir(check_skills),
+    "placeholders": on_skills_dir(check_skill_placeholders),
+    "triggers": check_triggers_yaml,
+    "contracts": check_skill_contracts_rule,
+    "python": check_python_files,
+    "lint": check_py_ast_lint,
+    "cache": check_no_cache_or_pyc,
+    "dashes": on_skills_dir(check_dashes),
+    "workflows": on_skills_dir(check_feature_delivery_workflows),
+    "allowlist": check_allowlist,
+    "integrity": check_integrity_manifest,
+    "docs-truth": run_docs_truth_check,
+}
+
+# Tests that start their own processes and write only to temp folders. They run in parallel,
+# so a new entry must not change the repo, the current folder or os.environ.
+TEST_CHECKS = {
+    "smoke": run_smoke_test,
+    "links": run_link_tests,
+    "references": run_references_tests,
+    "vet": run_vet_tests,
+    "cli-flags": run_cli_flags_tests,
+    "legacy-parity": run_legacy_parity_fixture_tests,
+    "lifecycle": run_lifecycle_fixture_tests,
+    "eval-grader": run_eval_grader_tests,
+    "render": run_render_custom_block_tests,
+    "validate-profile": run_validate_profile_tests,
+    "suggest-scope": run_suggest_scope_tests,
+    "dual-home": run_dual_home_onboarding_tests,
+    "check-sync": run_check_sync_tests,
+    "contracts-tests": run_skill_contracts_tests,
+    "blueprints": run_project_blueprints_tests,
+    "field-adoption": run_field_adoption_tests,
+    "maintainer-tooling": run_maintainer_tooling_tests,
+    "hazard-sweep": run_hazard_sweep_tests,
+    "rule-packs": run_rule_packs_tests,
+    "update": run_update_tests,
+    "allowlist-fixtures": run_allowlist_fixture_tests,
+    "pycache": run_pycache_tolerance_tests,
+    "preservation": run_preservation_tests,
+    "published-root": run_published_root_tests,
+    "installer-bytecode": run_installer_bytecode_tests,
+    "tiers": unit_test("test_tiers.py", "Tier tests"),
+    "detect-stack": unit_test("test_detect_stack.py", "Stack detection tests"),
+    "legacy-links": unit_test("test_legacy_import_links.py", "Legacy import link tests"),
+    "generated-paths": unit_test("test_validate_generated_paths.py", "Generated path validation tests"),
+    "profile-default": unit_test("test_profile_default.py", "Profile default tests"),
+    "template-defaults": unit_test("test_template_defaults.py", "Profile template tests"),
+    "link-message": unit_test("test_link_message.py", "Link message tests"),
+    "project-readme": unit_test("test_project_readme.py", "Project readme tests"),
+    "skill-registry": unit_test("test_skill_registry.py", "Skill registry tests"),
+    "ci-selection": unit_test("test_ci_check_selection.py", "CI check selection tests"),
+    "package": run_package_clean_room_check,
+}
+
+
+def run_check(name, func, repo_root):
+    """Run 1 check, print its result, and return its errors. A crash counts as an error."""
     errors = []
+    start = time.time()
+    try:
+        func(repo_root, errors)
+    except Exception:
+        errors.append(f"Check '{name}' crashed:\n{traceback.format_exc()}".strip())
+    print(f"  [{'FAIL' if errors else 'PASS'}] {name} ({time.time() - start:.1f}s)", flush=True)
+    return errors
 
-    print("Running CI checks...")
-    check_dogfood(repo_root, errors)
-    check_skills(skills_dir, errors)
-    check_skill_placeholders(skills_dir, errors)
-    check_triggers_yaml(repo_root, errors)
-    check_skill_contracts_rule(repo_root, errors)
-    check_python_files(repo_root, errors)
-    check_py_ast_lint(repo_root, errors)
-    check_no_cache_or_pyc(repo_root, errors)
-    check_dashes(skills_dir, errors)
-    check_feature_delivery_workflows(skills_dir, errors)
 
-    if not fast_mode:
-        print("Running smoke tests...")
-        run_smoke_test(repo_root, errors)
+def run_checks(names, repo_root, jobs):
+    """Run the named checks and return all errors in table order."""
+    results = {}
+    for name, func in STRUCTURE_CHECKS.items():
+        if name in names:
+            results[name] = run_check(name, func, repo_root)
+    # Threads are enough here, because each test runs in its own process.
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = {
+            name: pool.submit(run_check, name, func, repo_root)
+            for name, func in TEST_CHECKS.items()
+            if name in names
+        }
+        for name, future in futures.items():
+            results[name] = future.result()
+    return [err for errors in results.values() for err in errors]
 
-        print("Running multi-agent link tests...")
-        run_link_tests(repo_root, errors)
 
-        print("Running references system tests...")
-        run_references_tests(repo_root, errors)
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description="Run the Build Forge CI checks.")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--structure", "--fast", action="store_true", dest="structure", help="Run only the structure checks, with no tests.")
+    group.add_argument("--only", metavar="CHECK,...", help="Run only these checks. Names: " + ", ".join([*STRUCTURE_CHECKS, *TEST_CHECKS]))
+    parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="How many tests run at the same time (default: %(default)s).")
+    args = parser.parse_args(argv)
 
-        print("Running vetting scanner tests...")
-        run_vet_tests(repo_root, errors)
+    if args.jobs < 1:
+        parser.error("--jobs must be 1 or more")
+    known = [*STRUCTURE_CHECKS, *TEST_CHECKS]
+    if args.only is not None:
+        args.names = [n.strip() for n in args.only.split(",") if n.strip()]
+        unknown = [n for n in args.names if n not in known]
+        if unknown or not args.names:
+            parser.error(f"unknown check in --only: {', '.join(unknown) or '(empty)'}. Known: {', '.join(known)}")
+    else:
+        args.names = list(STRUCTURE_CHECKS) if args.structure else known
+    return args
 
-        print("Running CLI flags tests...")
-        run_cli_flags_tests(repo_root, errors)
 
-        print("Running legacy parity importer fixture tests...")
-        run_legacy_parity_fixture_tests(repo_root, errors)
+def main(argv=None):
+    args = parse_args(argv)
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
-        print("Running lifecycle integration tests...")
-        run_lifecycle_fixture_tests(repo_root, errors)
-
-        print("Running evaluation grader fixture tests...")
-        run_eval_grader_tests(repo_root, errors)
-
-        print("Running render custom blocks integration tests...")
-        run_render_custom_block_tests(repo_root, errors)
-
-        print("Running profile validation tests...")
-        run_validate_profile_tests(repo_root, errors)
-
-        print("Running suggest scope tests...")
-        run_suggest_scope_tests(repo_root, errors)
-
-        print("Running dual-home onboarding integration tests...")
-        run_dual_home_onboarding_tests(repo_root, errors)
-
-        print("Running check_sync tests...")
-        run_check_sync_tests(repo_root, errors)
-
-        print("Running skill contracts tests...")
-        run_skill_contracts_tests(repo_root, errors)
-
-        print("Running project blueprints integration tests...")
-        run_project_blueprints_tests(repo_root, errors)
-
-        print("Running field adoption integration tests...")
-        run_field_adoption_tests(repo_root, errors)
-
-        print("Running maintainer tooling tests...")
-        run_maintainer_tooling_tests(repo_root, errors)
-
-        print("Running hazard sweep tests...")
-        run_hazard_sweep_tests(repo_root, errors)
-
-        print("Running rule packs tests...")
-        run_rule_packs_tests(repo_root, errors)
-
-        print("Running safe update integration tests...")
-        run_update_tests(repo_root, errors)
-
-    print("Running allowlist guard and fixture tests...")
-    check_allowlist(repo_root, errors)
-    if not fast_mode:
-        run_allowlist_fixture_tests(repo_root, errors)
-
-    print("Running integrity manifest checks...")
-    check_integrity_manifest(repo_root, errors)
-
-    print("Running docs truth checks...")
-    run_docs_truth_check(repo_root, errors)
-
-    if not fast_mode:
-        print("Running pycache tolerance tests...")
-        run_pycache_tolerance_tests(repo_root, errors)
-
-        print("Running check preservation tests...")
-        run_preservation_tests(repo_root, errors)
-
-        print("Running doctor published root tests...")
-        run_published_root_tests(repo_root, errors)
-
-        print("Running installer bytecode tests...")
-        run_installer_bytecode_tests(repo_root, errors)
-
-        print("Running tier tests...")
-        run_unit_test_file(repo_root, errors, "test_tiers.py", "Tier tests")
-
-        print("Running stack detection tests...")
-        run_unit_test_file(repo_root, errors, "test_detect_stack.py", "Stack detection tests")
-
-        print("Running legacy import link tests...")
-        run_unit_test_file(repo_root, errors, "test_legacy_import_links.py", "Legacy import link tests")
-
-        print("Running generated path validation tests...")
-        run_unit_test_file(repo_root, errors, "test_validate_generated_paths.py", "Generated path validation tests")
-
-        print("Running profile default tests...")
-        run_unit_test_file(repo_root, errors, "test_profile_default.py", "Profile default tests")
-
-        print("Running profile template tests...")
-        run_unit_test_file(repo_root, errors, "test_template_defaults.py", "Profile template tests")
-
-        print("Running link message tests...")
-        run_unit_test_file(repo_root, errors, "test_link_message.py", "Link message tests")
-
-        print("Running project readme tests...")
-        run_unit_test_file(repo_root, errors, "test_project_readme.py", "Project readme tests")
-
-        print("Running skill registry tests...")
-        run_unit_test_file(repo_root, errors, "test_skill_registry.py", "Skill registry tests")
-
-        print("Running package clean-room checks...")
-        run_package_clean_room_check(repo_root, errors)
+    print(f"Running {len(args.names)} CI check(s)...", flush=True)
+    errors = run_checks(args.names, repo_root, args.jobs)
 
     if errors:
         print(f"\nCI checks failed with {len(errors)} error(s):")
@@ -1229,7 +1232,7 @@ def main():
             print(f"  - {err}")
         sys.exit(1)
 
-    print("\nAll CI checks, smoke tests, link tests, references tests, and allowlist tests passed successfully.")
+    print(f"\nAll {len(args.names)} CI check(s) passed.")
     sys.exit(0)
 
 

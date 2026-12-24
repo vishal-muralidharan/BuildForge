@@ -102,6 +102,8 @@ class TestPycacheTolerance(unittest.TestCase):
             [
                 sys.executable,
                 str(self.repo_copy / "scripts" / "ci_check.py"),
+                "--only",
+                "cache,integrity",
             ],
             cwd=str(self.repo_copy),
             capture_output=True,
