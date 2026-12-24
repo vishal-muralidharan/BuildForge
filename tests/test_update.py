@@ -399,7 +399,7 @@ class TestSafeUpdate(unittest.TestCase):
             verify_script = REPO_ROOT / "skills" / "project-bootstrap" / "scripts" / "verify_integrity.py"
             self.assertTrue(verify_script.is_file(), "verify_integrity.py does not exist")
             res_py_verify = subprocess.run(
-                ["python3", str(verify_script), "--root", str(p)],
+                [sys.executable, str(verify_script), "--root", str(p)],
                 capture_output=True,
                 text=True,
                 check=False,
