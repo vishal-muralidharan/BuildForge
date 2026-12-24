@@ -3293,7 +3293,7 @@
       "`python3 scripts/dev.py check` exits 0 in a fresh clone of the task branch. In a checkout with an installed `.agents/`, only its `dogfood` row may fail, until the maintainer syncs it."
     ],
     "depends_on": [],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "CI-003",

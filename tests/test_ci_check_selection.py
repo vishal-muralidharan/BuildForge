@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Tests for check selection and parallel runs in scripts/ci_check.py."""
+"""Tests for check selection, parallel runs and the workflow check in scripts/ci_check.py."""
 import contextlib
 import io
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -77,6 +79,43 @@ class TestCiCheckSelection(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("unknown check in --only", err)
         self.assertEqual(self.calls, [])
+
+
+class TestWorkflowFiles(unittest.TestCase):
+    """check_feature_delivery_workflows covers every file in references/workflows/."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.skills = Path(self.tmp.name) / "skills"
+        self.skill = self.skills / "feature-delivery"
+        shutil.copytree(REPO_ROOT / "skills" / "feature-delivery", self.skill)
+
+    def errors(self):
+        errors = []
+        ci_check.check_feature_delivery_workflows(str(self.skills), errors)
+        return errors
+
+    def replace(self, rel_path, old, new):
+        path = self.skill / rel_path
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    def test_current_files_pass(self):
+        self.assertEqual(self.errors(), [])
+
+    def test_missing_link(self):
+        self.replace("SKILL.md", "references/workflows/incident-to-rule.md", "nowhere")
+        self.assertRegex(" ".join(self.errors()), "not linked: .*incident-to-rule.md")
+
+    def test_missing_section(self):
+        self.replace("references/workflows/incident-to-rule.md", "## Stop conditions", "## Other")
+        self.assertRegex(" ".join(self.errors()), "incident-to-rule.md' missing required section 'Stop conditions'")
+
+    def test_missing_file(self):
+        (self.skill / "references" / "workflows" / "branch-mode.md").unlink()
+        self.assertRegex(" ".join(self.errors()), "branch-mode.md' is linked .* but does not exist")
 
 
 class TestNoNestedFullRun(unittest.TestCase):

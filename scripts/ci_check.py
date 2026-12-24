@@ -267,19 +267,18 @@ def check_feature_delivery_workflows(skills_dir, errors):
         errors.append(f"Failed to read feature-delivery/SKILL.md: {e}")
         return
 
-    workflow_files = [
-        "references/workflows/fix-bug.md",
-        "references/workflows/review-changes.md",
-        "references/workflows/release-prep.md"
-    ]
-    for rel_path in workflow_files:
-        full_path = os.path.join(fd_dir, rel_path)
-        if not os.path.isfile(full_path):
-            errors.append(f"Workflow reference missing: '{full_path}' does not exist.")
-            continue
-        if rel_path not in skill_text:
-            errors.append(f"Workflow reference not linked: '{rel_path}' is not linked in feature-delivery/SKILL.md.")
+    on_disk = {f"references/workflows/{p.name}" for p in Path(fd_dir, "references", "workflows").glob("*.md")}
+    linked = set(re.findall(r"references/workflows/[\w-]+\.md", skill_text))
+    for rel_path in sorted(linked - on_disk):
+        errors.append(f"Workflow reference missing: '{rel_path}' is linked in feature-delivery/SKILL.md but does not exist.")
+    for rel_path in sorted(on_disk - linked):
+        errors.append(f"Workflow reference not linked: '{rel_path}' is not linked in feature-delivery/SKILL.md.")
 
+    for rel_path in sorted(on_disk):
+        # branch-mode.md is a command reference and not a staged workflow, so it has other sections.
+        if rel_path.endswith("/branch-mode.md"):
+            continue
+        full_path = os.path.join(fd_dir, rel_path)
         try:
             with open(full_path, "r", encoding="utf-8") as wf:
                 wf_text = wf.read()
