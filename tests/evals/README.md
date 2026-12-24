@@ -66,6 +66,10 @@ Run `scripts/grade.py` pointing to the scenario and the working directory:
 python3 scripts/grade.py 01-bootstrap-existing /path/to/my-workdir
 ```
 
+The setup script writes the baseline (file hashes and the first commit) next to the work folder, as `<workdir>-baseline.json`.
+The grader reads it from there. If you moved it, pass its path with `--baseline`. A missing baseline is a failure.
+Do not show this file to the agent.
+
 To output structured JSON, pass `--json`:
 
 ```bash

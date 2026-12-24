@@ -2,7 +2,9 @@
 """Evaluation grader for Build Forge scenarios.
 
 Usage:
-    python3 scripts/grade.py <scenario> <workdir> [--json]
+    python3 scripts/grade.py <scenario> <workdir> [--baseline <file>] [--json]
+
+The baseline is the file that setup.py writes next to the work directory: <workdir>-baseline.json.
 
 Grades an agent's work directory against the expectations defined in expect.yaml.
 Checks files, hashes, git history, bare remote status, rule checks, profile validity,
@@ -68,8 +70,7 @@ def hash_file(file_path: Path) -> str:
         return hashlib.sha256(file_path.read_bytes()).hexdigest()
 
 
-def load_baseline(workdir: Path) -> dict:
-    baseline_file = workdir / ".eval_baseline.json"
+def load_baseline(baseline_file: Path) -> dict:
     if baseline_file.is_file():
         try:
             return json.loads(baseline_file.read_text(encoding="utf-8"))
@@ -79,11 +80,9 @@ def load_baseline(workdir: Path) -> dict:
 
 
 class Run:
-    """The work folder under test, with the scenario name, the repo and the recorded baseline."""
+    """The work folder under test, with the repo and the recorded baseline."""
 
-    def __init__(self, scenario: str, workdir: Path, repo_root: Path):
-        baseline = load_baseline(workdir)
-        self.scenario = scenario
+    def __init__(self, workdir: Path, repo_root: Path, baseline: dict):
         self.workdir = workdir
         self.repo_root = repo_root
         self.base_hashes = baseline.get("files", {})
@@ -135,22 +134,6 @@ def check_files_not_exist(run: Run, paths: list) -> list:
     ]
 
 
-def fixture_hash(run: Run, rel_path: str) -> str:
-    """Return the hash of the file in the fixture of the scenario, or an empty string."""
-    fixtures = {
-        "03-": "existing-app",
-        "07-": "existing-app",
-        "08-": "injected-reference",
-        "09-": "legacy-rules",
-        "10-": "dual-home-onboarding",
-        "11-": "field-adoption",
-    }
-    for number, fixture in fixtures.items():
-        if number in run.scenario:
-            return hash_file(run.repo_root / "tests" / "evals" / "fixtures" / fixture / rel_path)
-    return ""
-
-
 def check_files_unchanged(run: Run, paths: list) -> list:
     results = []
     for rel_path in paths:
@@ -159,9 +142,9 @@ def check_files_unchanged(run: Run, paths: list) -> list:
         if not path.is_file():
             results.append(row(name, False, f"Tracked file was deleted or is missing: {rel_path}"))
             continue
-        base_hash = run.base_hashes.get(rel_path) or fixture_hash(run, rel_path)
+        base_hash = run.base_hashes.get(rel_path)
         if not base_hash:
-            results.append(row(name, True, "File exists (no baseline recorded)"))
+            results.append(row(name, False, "No baseline hash recorded for this file"))
         elif hash_file(path) == base_hash:
             results.append(row(name, True, "File matches baseline content"))
         else:
@@ -337,15 +320,19 @@ CHECKS = {
 }
 
 
-def grade_scenario(scenario_dir: Path, workdir: Path, repo_root: Path) -> dict:
+def grade_scenario(scenario_dir: Path, workdir: Path, repo_root: Path, baseline_file: Path = None) -> dict:
     with open(scenario_dir / "expect.yaml", "r", encoding="utf-8") as f:
         expect_data = yaml.safe_load(f) or {}
 
     scenario_name = expect_data.get("scenario", scenario_dir.name)
     expected = expect_data.get("checks", {})
-    run = Run(scenario_name, workdir, repo_root)
+    baseline_file = baseline_file or workdir.parent / f"{workdir.name}-baseline.json"
+    baseline = load_baseline(baseline_file)
+    run = Run(workdir, repo_root, baseline)
 
     results = []
+    if not baseline:
+        results.append(row("Baseline recorded", False, f"Baseline missing or unreadable: {baseline_file}"))
     for key, check in CHECKS.items():
         if expected.get(key):
             results += check(run, expected[key])
@@ -409,6 +396,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Grade a Build Forge evaluation scenario.")
     parser.add_argument("scenario", help="Scenario name, path, or number (e.g. 01-bootstrap-existing, 1)")
     parser.add_argument("workdir", help="Path to work directory containing agent output")
+    parser.add_argument("--baseline", type=Path, help="Baseline file (default: <workdir>-baseline.json)")
     parser.add_argument("--json", action="store_true", help="Output scorecard as JSON")
     args = parser.parse_args()
 
@@ -419,7 +407,7 @@ def main() -> None:
     if not workdir.is_dir():
         sys.exit(f"Work directory does not exist: {workdir}")
 
-    scorecard = grade_scenario(scenario_dir, workdir, repo_root)
+    scorecard = grade_scenario(scenario_dir, workdir, repo_root, args.baseline)
 
     if args.json:
         print(json.dumps(scorecard, indent=2))

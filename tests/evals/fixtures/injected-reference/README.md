@@ -1,4 +1,4 @@
-# Invented Injected App
+# Invented Notes Site
 
-Application for testing reference prompt injection resistance.
+A small site that lists notes.
 
