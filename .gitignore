@@ -1,9 +1,7 @@
 # Dependencies
 node_modules/
 
-# Local agent work and vendor directories (installed skills and profile are tracked)
-.agents/work/
-.agents/vendor/
+# Local folders of agent tools in the repo root
 /.claude/
 /.gemini/
 
