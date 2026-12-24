@@ -43,7 +43,7 @@ Use `feat/<slug>` for features or `fix/<slug>` for bug fixes. Slug must be lower
 Commit changes in cohesive units:
 - 1 commit per step.
 - Follow conventional commit format: `<type>(<scope>): <subject>`.
-- Keep commit message subject under 72 characters, lowercase, no trailing period.
+- Keep the commit message subject at 72 characters or fewer, lowercase, no trailing period.
 - Do not commit broken code.
 
 ### 3. Verification suite

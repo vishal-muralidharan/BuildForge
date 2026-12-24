@@ -14,6 +14,9 @@ sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+from check_commits import validate_commit
 
 
 def run_cmd(cmd: list, cwd: Path, env: dict = None) -> subprocess.CompletedProcess:
@@ -101,7 +104,7 @@ class TestMergeTrailPolicy(unittest.TestCase):
         self.assertIn("PASS", res_after_merge.stdout)
 
     def test_02_commit_lint(self):
-        """commit lint accepts conventional subjects, rejects WIP, fixup!, empty subject, and 101 char subject, and skips merge commits."""
+        """commit lint accepts conventional subjects, rejects WIP, fixup!, empty subject, and 73 char subject, and skips merge commits."""
         self._init_git_repo()
         check_commits_py = REPO_ROOT / "scripts" / "check_commits.py"
 
@@ -148,15 +151,25 @@ class TestMergeTrailPolicy(unittest.TestCase):
         res_empty = run_cmd([sys.executable, str(check_commits_py), "--base", "HEAD~1", "--head", "HEAD"], self.root)
         self.assertEqual(res_empty.returncode, 1)
 
-        # Reject 101 character subject
-        long_subject = "feat(core): " + "x" * (101 - len("feat(core): "))
-        self.assertEqual(len(long_subject), 101)
+        # Reject 73 character subject
+        long_subject = "feat(core): " + "x" * (73 - len("feat(core): "))
+        self.assertEqual(len(long_subject), 73)
         (self.root / "long.txt").write_text("L", encoding="utf-8")
         run_cmd(["git", "add", "long.txt"], self.root)
         run_cmd(["git", "commit", "-m", long_subject], self.root)
         res_long = run_cmd([sys.executable, str(check_commits_py), "--base", "HEAD~1", "--head", "HEAD"], self.root)
         self.assertEqual(res_long.returncode, 1)
-        self.assertIn("exceeds 100 characters", res_long.stdout)
+        self.assertIn("exceeds 72 characters", res_long.stdout)
+
+    def test_02b_forbidden_words_need_a_word_boundary(self):
+        """Words that only start with wip or tmp pass. The bare words fail."""
+        def errors_for(subject):
+            return validate_commit({"parents": ["p"], "subject": subject})
+
+        for subject in ("fix(cli): wipe the cache", "fix: tmpdir leak on exit", "feat: " + "x" * 66):
+            self.assertEqual(errors_for(subject), [], subject)
+        for subject in ("fix: wip parser", "tmp: x", "wip", "fix: TMP file", "squash! fix: x"):
+            self.assertTrue(any("forbidden prefix" in e for e in errors_for(subject)), subject)
 
     def test_03_trail_output(self):
         """trail output shows PR number, branch and commit count and flags a direct commit."""
