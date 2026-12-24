@@ -229,7 +229,7 @@ class TestMergeTrailPolicy(unittest.TestCase):
 
         stub_dir = Path(tempfile.mkdtemp(prefix="stub_gh_"))
         try:
-            gh_stub = stub_dir / ("gh.cmd" if sys.platform == "win32" else "gh")
+            gh_stub = stub_dir / ("gh_stub.py" if sys.platform == "win32" else "gh")
             # The stub will be called by dev.py. It must fail if called with POST/PATCH/PUT/DELETE or pr merge.
             stub_script = f"""#!{sys.executable}
 import sys, json
@@ -258,10 +258,14 @@ if mode == "compliant":
             "deleteBranchOnMerge": True
         }}))
         sys.exit(0)
+    elif "api" in args and "environments" in args[1]:
+        print(json.dumps({{"protection_rules": [{{"type": "required_reviewers", "reviewers": [{{"type": "User"}}]}}]}}))
+        sys.exit(0)
     elif "api" in args:
         print(json.dumps({{
             "required_linear_history": {{"enabled": False}},
-            "enforce_admins": {{"enabled": True}}
+            "enforce_admins": {{"enabled": True}},
+            "required_status_checks": {{"contexts": ["CI", "commit-lint"]}}
         }}))
         sys.exit(0)
 
@@ -287,7 +291,7 @@ elif mode == "forbidden_post":
     # Used to verify the stub enforces the test requirement
     pass
 
-elif mode == "403_error":
+elif mode in ("403_error", "unprotected"):
     if "repo" in args and "view" in args:
         print(json.dumps({{
             "nameWithOwner": "owner/repo",
@@ -298,6 +302,13 @@ elif mode == "403_error":
             "deleteBranchOnMerge": True
         }}))
         sys.exit(0)
+    elif "api" in args and mode == "unprotected":
+        if "environments" in args[1]:
+            print(json.dumps({{"protection_rules": []}}))
+            sys.exit(0)
+        print(json.dumps({{"message": "Branch not protected", "status": "404"}}))
+        sys.stderr.write("gh: Branch not protected (HTTP 404)\\n")
+        sys.exit(1)
     elif "api" in args:
         sys.stderr.write("HTTP 403 Forbidden\\n")
         sys.exit(1)
@@ -306,6 +317,10 @@ sys.exit(0)
 """
             gh_stub.write_text(stub_script, encoding="utf-8")
             gh_stub.chmod(gh_stub.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            if sys.platform == "win32":
+                # Windows does not read the shebang line, so a batch file starts the stub.
+                (stub_dir / "gh.cmd").write_text(f'@"{sys.executable}" "%~dp0gh_stub.py" %*\n', encoding="utf-8")
 
             env = {"PATH": f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
 
@@ -318,6 +333,9 @@ sys.exit(0)
             self.assertIn("Auto delete head branches        [OK  ]", res_comp.stdout)
             self.assertIn("Linear history required          [OK  ]", res_comp.stdout)
             self.assertIn("Enforce on administrators        [OK  ]", res_comp.stdout)
+            self.assertIn("Required check CI                [OK  ]", res_comp.stdout)
+            self.assertIn("Required check commit-lint       [OK  ]", res_comp.stdout)
+            self.assertIn("Release environment reviewers    [OK  ]", res_comp.stdout)
             self.assertNotIn("WARN", res_comp.stdout)
 
             # 2. Non-compliant mode -> WARN
@@ -332,6 +350,14 @@ sys.exit(0)
             res_403 = run_cmd([sys.executable, str(dev_py), "repo-settings"], self.root, env=env)
             self.assertEqual(res_403.returncode, 0)
             self.assertIn("cannot read, check the settings page", res_403.stdout)
+
+            # 3b. An unprotected branch is a warning and not a read error
+            (stub_dir / "mode.txt").write_text("unprotected", encoding="utf-8")
+            res_unprot = run_cmd([sys.executable, str(dev_py), "repo-settings"], self.root, env=env)
+            self.assertEqual(res_unprot.returncode, 1)
+            self.assertIn("Branch protection on main        [WARN]", res_unprot.stdout)
+            self.assertIn("Release environment reviewers    [WARN]", res_unprot.stdout)
+            self.assertNotIn("cannot read", res_unprot.stdout)
 
             # 4. Missing gh mode
             res_no_gh = run_cmd([sys.executable, str(dev_py), "repo-settings"], self.root, env={"PATH": ""})

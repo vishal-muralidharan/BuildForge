@@ -882,6 +882,21 @@ def cmd_repo_settings(args, repo_root: Path) -> None:
             protection_data = json.loads(prot_res.stdout)
         except Exception:
             pass
+    unprotected = prot_res.returncode != 0 and "Branch not protected" in prot_res.stdout + prot_res.stderr
+
+    reviewers = None
+    env_res = subprocess.run(
+        [gh_path, "api", f"repos/{owner_repo}/environments/release"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    if env_res.returncode == 0:
+        try:
+            rules = json.loads(env_res.stdout).get("protection_rules", [])
+            reviewers = any(r.get("type") == "required_reviewers" and r.get("reviewers") for r in rules)
+        except Exception:
+            pass
 
     checks = []
     # 1. merge allowed (desired: True)
@@ -908,6 +923,16 @@ def cmd_repo_settings(args, repo_root: Path) -> None:
         enf_admins = protection_data.get("enforce_admins", {}).get("enabled", False)
         checks.append(("Enforce on administrators", enf_admins, True))
 
+        status_checks = protection_data.get("required_status_checks") or {}
+        contexts = set(status_checks.get("contexts", []))
+        for wanted in ("CI", "commit-lint"):
+            checks.append((f"Required check {wanted}", wanted in contexts, True))
+    elif unprotected:
+        checks.append((f"Branch protection on {default_branch}", False, True))
+
+    if reviewers is not None:
+        checks.append(("Release environment reviewers", reviewers, True))
+
     header = f"{'Setting':<32} {'Status':<8} {'Current':<12} {'Desired'}"
     print(header)
     print("-" * 65)
@@ -915,8 +940,12 @@ def cmd_repo_settings(args, repo_root: Path) -> None:
         status = "OK" if cur == desired else "WARN"
         print(f"{name:<32} [{status:<4}]  {str(cur):<12} {str(desired)}")
 
+    if unprotected:
+        sys.exit(1)
     if not protection_data:
         print("\nBranch protection: cannot read, check the settings page")
+    if reviewers is None:
+        print("Release environment: cannot read, check the settings page")
 
 
 def cmd_dogfood(args, repo_root: Path) -> None:
