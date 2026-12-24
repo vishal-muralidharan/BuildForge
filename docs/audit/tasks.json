@@ -3168,7 +3168,7 @@
     "depends_on": [
       "TEST-001"
     ],
-    "status": "todo"
+    "status": "done"
   },
   {
     "id": "ARCH-010",
