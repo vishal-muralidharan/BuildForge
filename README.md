@@ -795,13 +795,13 @@ npx @v1006/build-forge verify
 Or check offline with Python:
 
 ```bash
-python .agents/skills/project-bootstrap/scripts/verify_integrity.py --root .
+python3 .agents/skills/project-bootstrap/scripts/verify_integrity.py --root .
 ```
 
 To pin a specific version during verification:
 
 ```bash
-npx @v1006/build-forge@0.1.0 verify
+npx @v1006/build-forge@0.2.0 verify
 ```
 
 ### Exit codes and output
