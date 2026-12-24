@@ -197,6 +197,7 @@ class TestMaintainerTooling(unittest.TestCase):
             shutil.copyfile(REPO_ROOT / "README.md", repo_copy / "README.md")
             shutil.copyfile(REPO_ROOT / "CHANGELOG.md", repo_copy / "CHANGELOG.md")
             shutil.copyfile(REPO_ROOT / "integrity.json", repo_copy / "integrity.json")
+            shutil.copyfile(REPO_ROOT / "package.json", repo_copy / "package.json")
 
             dev_script = repo_copy / "scripts" / "dev.py"
 
@@ -278,17 +279,19 @@ class TestMaintainerTooling(unittest.TestCase):
             tclean = tcontent.replace("TODO: positive trigger", "real positive trigger").replace("TODO: negative trigger", "real negative trigger")
             triggers_file.write_text(tclean, encoding="utf-8")
 
-            # Add sample-skill to ALLOWED_SKILLS in ci_check.py
-            ci_text = ci_script.read_text(encoding="utf-8")
-            ci_text = ci_text.replace('"targeted-module-testing",', '"targeted-module-testing",\n    "sample-skill",')
-            ci_script.write_text(ci_text, encoding="utf-8")
-
             # Regenerate integrity manifest
             subprocess.run([sys.executable, str(repo_copy / "scripts" / "make_integrity.py")], cwd=str(repo_copy), check=True)
 
             # Verify lint_py and ci_check pass on the updated repo
             res_lint = subprocess.run([sys.executable, str(repo_copy / "scripts" / "lint_py.py")], cwd=str(repo_copy), capture_output=True, text=True)
             self.assertEqual(res_lint.returncode, 0, f"lint_py failed: {res_lint.stderr}")
+            res_ci = subprocess.run(
+                [sys.executable, str(ci_script), "--only", "dogfood,skills,placeholders,triggers,contracts,allowlist,integrity"],
+                cwd=str(repo_copy),
+                capture_output=True,
+                text=True
+            )
+            self.assertEqual(res_ci.returncode, 0, f"ci_check failed on the finished skill:\n{res_ci.stdout}{res_ci.stderr}")
 
     def test_impact(self):
         res = subprocess.run(
