@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build an old install fixture from historical commit 5301f87 (or fallback builder).
+"""Build an old install fixture from historical commit 5301f87.
 
 The fixture simulates an existing Build Forge 0.1.0 install:
 - 0.1.0 pipeline skills installed (lacks 0.2.0 core skill project-blueprints)
@@ -11,11 +11,13 @@ The fixture simulates an existing Build Forge 0.1.0 install:
 - Initialized clean git repository
 """
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -23,6 +25,7 @@ os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 from pathlib import Path
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "old-install"
+REPO_ROOT = Path(__file__).resolve().parents[2]
 HISTORICAL_COMMIT = "5301f87"
 
 
@@ -31,42 +34,22 @@ def compute_sha256(path: Path) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-def unpack_from_git_history(dest_skills_dir: Path) -> bool:
-    """Try unpacking skills from git history commit 5301f87."""
-    try:
-        proc = subprocess.run(
-            ["git", "archive", HISTORICAL_COMMIT, "skills/"],
-            capture_output=True,
-            check=False,
+def unpack_from_git_history(dest_skills_dir: Path) -> None:
+    """Unpack the real 0.1.0 skills from commit 5301f87. Raise RuntimeError when it is missing."""
+    proc = subprocess.run(
+        ["git", "archive", HISTORICAL_COMMIT, "skills/"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Cannot read the 0.1.0 skills from commit {HISTORICAL_COMMIT}. "
+            "The fixture needs the full git history. Run git fetch --unshallow, "
+            f"or set fetch-depth: 0 in CI. git said: {proc.stderr.decode('utf-8', 'replace').strip()}"
         )
-        if proc.returncode != 0 or not proc.stdout:
-            return False
-
-        tar_proc = subprocess.run(
-            ["tar", "-x", "-C", str(dest_skills_dir.parent)],
-            input=proc.stdout,
-            capture_output=True,
-            check=False,
-        )
-        return tar_proc.returncode == 0
-    except Exception:
-        return False
-
-
-def build_fallback_skills(dest_skills_dir: Path) -> None:
-    """Fallback: copy current skills excluding 0.2.0 additions (project-blueprints, extend-pipeline)."""
-    repo_root = Path(__file__).resolve().parents[2]
-    src_skills = repo_root / "skills"
-    excluded = {"project-blueprints", "extend-pipeline"}
-
-    dest_skills_dir.mkdir(parents=True, exist_ok=True)
-    for entry in src_skills.iterdir():
-        if entry.is_dir() and entry.name not in excluded:
-            shutil.copytree(
-                entry,
-                dest_skills_dir / entry.name,
-                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-            )
+    with tarfile.open(fileobj=io.BytesIO(proc.stdout)) as archive:
+        archive.extractall(dest_skills_dir.parent)
 
 
 def generate_old_install_fixture(target_dir: Path = None, init_git: bool = False) -> Path:
@@ -80,9 +63,7 @@ def generate_old_install_fixture(target_dir: Path = None, init_git: bool = False
     agents_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Unpack 0.1.0 pipeline skills
-    success = unpack_from_git_history(target_skills_dir)
-    if not success or not target_skills_dir.exists():
-        build_fallback_skills(target_skills_dir)
+    unpack_from_git_history(target_skills_dir)
 
     # Ensure unwanted 0.2.0 core skills and optional module skill are omitted
     for unwanted in ("project-blueprints", "extend-pipeline", "legal-and-settings-pages"):

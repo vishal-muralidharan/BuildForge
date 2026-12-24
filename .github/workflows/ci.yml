@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the update tests read the 0.1.0 skills from history
 
       - name: Set up Python
         uses: actions/setup-python@v7
